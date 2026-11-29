@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "rules": {
+    "no-explicit-any": "error",
+    "no-non-null-assertion": "error",
+    "ban-ts-comment": "error",
+    "react-in-jsx-scope": "off"
+  },
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "**/.wrangler/**", "**/.turbo/**"]
+}
