@@ -23,7 +23,7 @@ export function createDocumentationRoutes(getDocument: () => object) {
       Scalar({
         url: "/openapi.yaml",
         pageTitle: "Addat API Reference",
-        // cdn: "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.86.1",
+        bundle: false,
         proxyUrl: "",
       }),
     )
