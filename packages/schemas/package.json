@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./auth-session": "./src/auth-session.ts",
+    "./error-response": "./src/error-response.ts",
     "./health-response": "./src/health-response.ts",
     "./week-info": "./src/week-info.ts"
   },

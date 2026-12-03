@@ -1,9 +1,12 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StatusPage } from "../src/pages/status-page";
+import { renderWithQuery } from "./render-with-query";
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.unstubAllGlobals();
 });
 
@@ -27,7 +30,7 @@ describe("StatusPage", () => {
       200,
     );
 
-    render(<StatusPage />);
+    renderWithQuery(<StatusPage />);
 
     expect(screen.getByText(/checking service status/i)).toBeInTheDocument();
 
@@ -40,6 +43,7 @@ describe("StatusPage", () => {
   });
 
   it("shows an error state when the API is unreachable", async () => {
+    onlineManager.setOnline(false);
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
@@ -47,7 +51,7 @@ describe("StatusPage", () => {
       }),
     );
 
-    render(<StatusPage />);
+    renderWithQuery(<StatusPage />);
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
@@ -58,7 +62,7 @@ describe("StatusPage", () => {
   it("shows an error state when the API returns an unexpected payload", async () => {
     stubFetchWith({ unexpected: true }, 200);
 
-    render(<StatusPage />);
+    renderWithQuery(<StatusPage />);
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
@@ -69,7 +73,7 @@ describe("StatusPage", () => {
   it("shows an error state when the API responds with an error status", async () => {
     stubFetchWith({ error: "boom" }, 500);
 
-    render(<StatusPage />);
+    renderWithQuery(<StatusPage />);
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();

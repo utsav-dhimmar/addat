@@ -4,6 +4,7 @@ import type { RouterHistory } from "@tanstack/react-router";
 import { AboutPage } from "./pages/about-page";
 import { HomePage } from "./pages/home-page";
 import { NotFoundPage } from "./pages/not-found-page";
+import { PlannerPage } from "./pages/planner-page";
 import { StatusPage } from "./pages/status-page";
 
 function RootLayout() {
@@ -37,6 +38,9 @@ function RootLayout() {
           >
             About
           </Link>
+          <Link to="/planner" className="text-slate-600 hover:text-slate-900">
+            Planner
+          </Link>
         </nav>
       </header>
       <main className="mx-auto max-w-3xl px-4 py-8">
@@ -69,7 +73,13 @@ const aboutRoute = createRoute({
   component: AboutPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, statusRoute, aboutRoute]);
+const plannerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/planner",
+  component: PlannerPage,
+});
+
+const routeTree = rootRoute.addChildren([indexRoute, statusRoute, aboutRoute, plannerRoute]);
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter(history ? { routeTree, history } : { routeTree });

@@ -1,8 +1,12 @@
-import { Hono } from "hono";
-import { healthRoutes } from "./routes/health";
-import { weekInfoRoutes } from "./routes/week-info";
+import { OpenAPIHono } from "@hono/zod-openapi";
+import { authSessionRoutes } from "./auth/session-routes";
+import { weekInfoRoutes } from "./calendar/week-info-routes";
+import { createDocumentationRoutes } from "./documentation/documentation-routes";
+import { healthRoutes } from "./health/health-routes";
+import type { WorkerEnv } from "./worker-env";
 
-const app = new Hono()
+const app = new OpenAPIHono<WorkerEnv>()
+  .route("/api", authSessionRoutes)
   .route("/api", healthRoutes)
   .route("/api", weekInfoRoutes)
   .notFound((c) => c.json({ error: "Not found" }, 404))
@@ -10,5 +14,28 @@ const app = new Hono()
     console.error("Unhandled API error:", error);
     return c.json({ error: "Internal server error" }, 500);
   });
+
+app.openAPIRegistry.registerComponent("securitySchemes", "firebaseBearer", {
+  type: "http",
+  scheme: "bearer",
+  bearerFormat: "JWT",
+  description: "Firebase Authentication ID token from the configured project.",
+});
+
+app.route(
+  "/",
+  createDocumentationRoutes(() =>
+    app.getOpenAPI31Document({
+      openapi: "3.1.0",
+      info: {
+        title: "Addat API",
+        version: "0.1.0",
+        description: "Health, calendar, and authentication operations for the single-user planner.",
+        license: { name: "UNLICENSED" },
+      },
+      servers: [{ url: "/" }],
+    }),
+  ),
+);
 
 export default app;

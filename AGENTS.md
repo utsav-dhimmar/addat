@@ -31,6 +31,7 @@
    - **Package Manager:** `pnpm`
    - **Monorepo Orchestrator:** Turborepo
    - **Frontend (`apps/web`):** Pure React (Vite SPA), TypeScript, Tailwind CSS v4, Lucide icons; client-side routing via **TanStack Router** (user-approved addition to this stack)
+   - **Frontend data fetching:** Use **TanStack Query**. Never initiate data fetching from `useEffect`, directly or through a helper. Effects may subscribe to Firebase auth state and clean up the subscription.
    - **Backend (`apps/api`):** Hono on Cloudflare Workers (serves `/api/*` routes and static SPA assets via Workers Assets) (Free tier)
    - **Database & Auth:** Firebase Authentication (Google Sign-In restricted to a single allowlisted user) and Cloud Firestore (Spark free tier)
    - **Edge JWT Verification:** `jose` (never use `firebase-admin` in Cloudflare Workers)
@@ -65,6 +66,7 @@ habit-planner/
 ├── packages/
 │   ├── domain/               # Pure streak math, ISO week/date logic, template resolution
 │   ├── schemas/              # Zod v4 schemas & inferred TypeScript types
+│   ├── ui/                   # Shared shadcn components, utilities, and theme
 │   └── config/               # Shared tsconfig, oxlint, and oxfmt configurations
 └── .github/
     └── workflows/            # GitHub Actions CI/CD

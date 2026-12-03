@@ -1,0 +1,9 @@
+# Auth verification record
+
+Local checks on 2026-11-30:
+
+- Signed RSA token fixtures exercised the Hono session route with a controlled JWKS: allowlisted UID returned 200, another UID returned 403, and absent or invalid tokens returned 401. The fixture tests also cover wrong project, signature, expiry, and missing Worker config.
+- The Vite dev server at `127.0.0.1:5173` proxied `/api/health` to the local Worker with 200 JSON. `/planner` returned the SPA document. Without Firebase values or an allowlisted UID, `/api/auth/session` returned 503 JSON, as required by fail-closed behavior.
+- The web tests verified the client sends a bearer token only in the request header and withholds planner content until the session response succeeds. Code review found no token logging or UI rendering.
+
+Live Google account sign-in and a production Worker secret could not be checked because this workspace has no Firebase project configuration or owner UID. Follow [auth setup](auth-setup.md) to complete that environment-dependent check.

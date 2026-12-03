@@ -40,7 +40,7 @@ describe("GET /api/week-info", () => {
     expect(res.headers.get("content-type")).toContain("application/json");
 
     const body: unknown = await res.json();
-    expect(body).toHaveProperty("error");
+    expect(body).toEqual({ error: "Invalid query: 'date' must be an ISO date (YYYY-MM-DD)" });
   });
 
   it("returns 400 JSON when the date is not ISO-formatted", async () => {
@@ -48,6 +48,13 @@ describe("GET /api/week-info", () => {
 
     expect(res.status).toBe(400);
     expect(res.headers.get("content-type")).toContain("application/json");
+  });
+
+  it("uses the first date when the query repeats it", async () => {
+    const response = await app.request("/api/week-info?date=2026-01-01&date=invalid");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ date: "2026-01-01" });
+    expect((await app.request("/api/week-info?date=invalid&date=2026-01-01")).status).toBe(400);
   });
 });
 

@@ -2,15 +2,15 @@
   // Root Cloudflare Workers config: one deployment serves the API and the SPA.
   // main        — the Hono worker entry (apps/api)
   // assets      — the built SPA (apps/web/dist), served with SPA fallback for
-  //               deep links; every /api/* request is handled by the worker
-  //               first so unknown API paths return JSON 404s, never the SPA.
+  //               deep links. The Worker handles API and documentation routes first.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "addat",
   "main": "apps/api/src/index.ts",
   "compatibility_date": "2026-11-01",
+  "vars": { "APP_ENV": "production", "API_DOCS_ENABLED": "false" },
   "assets": {
     "directory": "./apps/web/dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": ["/api/*", "/docs", "/openapi.yaml"],
   },
 }
