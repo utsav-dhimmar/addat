@@ -1,0 +1,105 @@
+import { validate } from "@scalar/openapi-parser";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import app from "../src/index";
+
+const enabled = { APP_ENV: "development", API_DOCS_ENABLED: "true" };
+
+function jsonResponse(schema: object) {
+  return expect.objectContaining({ content: { "application/json": { schema } } });
+}
+
+describe("API documentation", () => {
+  it("renders Scalar with the same-origin OpenAPI URL", async () => {
+    const response = await app.request("/docs", {}, enabled);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    const html = await response.text();
+    expect(html).toContain("Scalar.createApiReference");
+    expect(html).toContain('"/openapi.yaml"');
+  });
+
+  it("serves the canonical API contract", async () => {
+    const response = await app.request("/openapi.yaml", {}, enabled);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("application/yaml");
+    const yaml = await response.text();
+    const { valid, errors } = await validate(yaml);
+    expect(valid, JSON.stringify(errors)).toBe(true);
+
+    const errorSchema = { $ref: "#/components/schemas/ErrorResponse" };
+    const document: unknown = parse(yaml);
+    expect(document).toEqual(
+      expect.objectContaining({
+        openapi: "3.1.0",
+        servers: [{ url: "/" }],
+        paths: {
+          "/api/health": {
+            get: expect.objectContaining({
+              operationId: "getHealth",
+              security: [],
+              responses: {
+                "200": jsonResponse({ $ref: "#/components/schemas/HealthResponse" }),
+              },
+            }),
+          },
+          "/api/week-info": {
+            get: expect.objectContaining({
+              operationId: "getWeekInfo",
+              security: [],
+              parameters: [
+                expect.objectContaining({
+                  name: "date",
+                  in: "query",
+                  required: true,
+                  schema: expect.objectContaining({ type: "string", format: "date" }),
+                }),
+              ],
+              responses: {
+                "200": jsonResponse({ $ref: "#/components/schemas/WeekInfo" }),
+                "400": jsonResponse(errorSchema),
+              },
+            }),
+          },
+          "/api/auth/session": {
+            get: expect.objectContaining({
+              operationId: "getAuthSession",
+              security: [{ firebaseBearer: [] }],
+              responses: {
+                "200": jsonResponse({ $ref: "#/components/schemas/AuthSession" }),
+                "401": jsonResponse(errorSchema),
+                "403": jsonResponse(errorSchema),
+                "503": jsonResponse(errorSchema),
+              },
+            }),
+          },
+        },
+        components: expect.objectContaining({
+          securitySchemes: {
+            firebaseBearer: expect.objectContaining({
+              type: "http",
+              scheme: "bearer",
+              bearerFormat: "JWT",
+            }),
+          },
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    {},
+    { API_DOCS_ENABLED: "true" },
+    { APP_ENV: "development" },
+    { APP_ENV: "development", API_DOCS_ENABLED: "false" },
+    { APP_ENV: "development", API_DOCS_ENABLED: "yes" },
+    { APP_ENV: "prodution", API_DOCS_ENABLED: "true" },
+    { APP_ENV: "production", API_DOCS_ENABLED: "true" },
+  ])("returns 404 for both routes with bindings %j", async (bindings) => {
+    for (const path of ["/docs", "/openapi.yaml"]) {
+      const response = await app.request(path, {}, bindings);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "Not found" });
+    }
+  });
+});

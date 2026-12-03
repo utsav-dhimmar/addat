@@ -1,0 +1,11 @@
+# Google sign-in setup
+
+1. Create a Firebase project and register a web app. In Firebase Authentication, enable the Google provider. Add the local host and deployed app host to Authentication's authorized domains.
+2. Copy the repository-root `.env.example` to `.env` if you have no root `.env` yet. Fill in the four public Firebase web settings from Firebase project settings. These are the Firebase values bundled into the browser.
+3. In the same root `.env`, set the Worker's `FIREBASE_PROJECT_ID` to match `VITE_FIREBASE_PROJECT_ID` and set `ALLOWED_FIREBASE_UID` to the owner's Firebase UID. The root file is ignored by Git. For an existing setup, move values from `apps/web/.env.local` and any local Wrangler `.dev.vars` into the root `.env`, keeping a private copy until you have verified the migration.
+4. Find the owner's Firebase UID in Firebase Authentication's Users list after the first Google sign-in. Until the UID is configured, the session endpoint fails closed; the sign-in screen can still render. Use the UID, not an email address, for the allowlist.
+5. Run `pnpm dev`, open the Vite URL, then visit `/planner`. Sign in with Google. The app sends the Firebase ID token to `GET /api/auth/session`; only the allowlisted UID receives the planner landing screen. `/`, `/about`, `/status`, `/api/health`, and `/api/week-info` remain public.
+
+The client and Worker project IDs must match. If a user is recreated and gets a new UID, update the Worker secret. No service-account private key is used by the Worker.
+
+For a production web build, supply the four public Firebase settings as build environment variables. They take precedence over local dotenv values. Configure `FIREBASE_PROJECT_ID` as a deployed Worker variable in Cloudflare and set the owner binding with `pnpm --filter @repo/api exec wrangler secret put ALLOWED_FIREBASE_UID`.

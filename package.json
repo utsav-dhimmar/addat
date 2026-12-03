@@ -1,0 +1,25 @@
+{
+  "name": "addat",
+  "private": true,
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check .",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "deploy": "turbo run build && pnpm --filter @repo/api exec wrangler deploy"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0",
+    "turbo": "^2.11.13",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.169.1"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@10.33.4"
+}

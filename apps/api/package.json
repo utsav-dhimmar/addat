@@ -1,0 +1,30 @@
+{
+  "name": "@repo/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --cwd ../.. --envFile .env",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "lint": "oxlint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "validate:openapi": "vitest run tests/documentation.test.ts"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "^1.6.3",
+    "@repo/domain": "workspace:*",
+    "@repo/schemas": "workspace:*",
+    "@scalar/hono-api-reference": "^0.12.28",
+    "hono": "^4.13.23",
+    "jose": "^6.2.18",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "@repo/config": "workspace:*",
+    "@scalar/openapi-parser": "^0.29.31",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.1"
+  }
+}
