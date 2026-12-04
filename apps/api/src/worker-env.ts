@@ -6,6 +6,8 @@ export type WorkerEnv = {
     ALLOWED_FIREBASE_UID?: string;
     APP_ENV?: string;
     API_DOCS_ENABLED?: string;
+    FIRESTORE_SERVICE_ACCOUNT_EMAIL?: string;
+    FIRESTORE_PRIVATE_KEY?: string;
   };
   Variables: { authUser: AuthSession };
 };

@@ -4,6 +4,26 @@ A secure, single-user **yearly habit tracker with weekly/yearly planning**: dail
 quantifiable habits, streaks, a yearly heatmap, milestones, weekly focus and notes, and custom
 tags. Specifications live in [openspec/](openspec/) (OpenSpec, spec-driven development).
 
+## Firestore for Tags
+
+Enable the default Firestore database in the Firebase project used by the Worker. Review and deploy
+`firestore.rules` with `pnpm dlx firebase-tools deploy --only firestore:rules --project <project-id>`.
+These rules deny direct client access. The Worker uses a dedicated Google service account with
+read and write access to Firestore data in that project (for example, Cloud Datastore User).
+
+Set `FIRESTORE_SERVICE_ACCOUNT_EMAIL` and `FIRESTORE_PRIVATE_KEY` using
+`pnpm exec wrangler secret put <name>` for a deployed Worker. For local Worker development,
+set both in the ignored root `.env` file, alongside `FIREBASE_PROJECT_ID` and
+`ALLOWED_FIREBASE_UID`. Set the email from the service account's `client_email` and the PEM
+from its `private_key`. Restart the local Worker after changing the file. Use a separate Firebase
+project and service account for non-production checks. To rotate a key, put the new key in the
+Worker secret, verify the Tags page can load and save, and revoke the old key.
+
+To smoke-test against Firebase, point Addat at a dedicated test Firebase project and sign in
+with the allowlisted Google account. Run the Tags Postman collection in order with `baseUrl`
+set to the test Worker and `firebaseIdToken` set to a fresh ID token for that owner.
+The collection creates, renames, and removes a temporary tag.
+
 ## Stack
 
 - **Monorepo:** pnpm workspaces + Turborepo, strict TypeScript everywhere

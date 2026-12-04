@@ -1,5 +1,11 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "@repo/config/tsconfig.web.json",
+  "compilerOptions": {
+    "paths": {
+      "@repo/ui/hooks": ["./src/hooks"],
+      "@repo/ui/hooks/*": ["./src/hooks/*"]
+    }
+  },
   "include": ["src"]
 }

@@ -1,0 +1,209 @@
+import { QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AuthAccessError,
+  observeAuth,
+  signOutOfGoogle,
+  verifySession,
+} from "../src/auth/auth-client";
+import type { AuthUser } from "../src/auth/auth-client";
+import { createAppRouter } from "../src/router";
+import { renderWithQuery } from "./render-with-query";
+
+vi.mock("../src/auth/auth-client", async (original) => ({
+  ...(await original<typeof import("../src/auth/auth-client")>()),
+  observeAuth: vi.fn(),
+  signOutOfGoogle: vi.fn(),
+  verifySession: vi.fn(),
+}));
+
+const owner = { uid: "owner", getIdToken: async () => "token" };
+const sample = { id: "550e8400-e29b-41d4-a716-446655440000", name: "work", color: "#123456" };
+let observe: ((user: AuthUser | null) => void) | undefined;
+const fetchTags = vi.fn<typeof fetch>();
+
+function pendingResponse() {
+  let resolve: ((response: Response) => void) | undefined;
+  const promise = new Promise<Response>((complete) => {
+    resolve = complete;
+  });
+  if (!resolve) throw new Error("Promise executor did not run");
+  return { promise, resolve };
+}
+
+beforeEach(() => {
+  observe = undefined;
+  vi.mocked(observeAuth).mockImplementation((listener) => {
+    observe = listener;
+    return () => undefined;
+  });
+  vi.mocked(verifySession).mockResolvedValue({ uid: owner.uid });
+  fetchTags.mockReset();
+  vi.stubGlobal("fetch", fetchTags);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function openTags() {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/tags"] }));
+  const client = new QueryClient();
+  await router.load();
+  renderWithQuery(<RouterProvider router={router} />, client);
+  await screen.findByRole("heading", { name: "Tags" });
+  return client;
+}
+
+describe("Tags view", () => {
+  it("loads only after owner verification and removes tag queries when signed out", async () => {
+    fetchTags.mockResolvedValueOnce(Response.json([sample]));
+    const client = await openTags();
+    act(() => observe?.(null));
+    expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
+    expect(fetchTags).not.toHaveBeenCalled();
+    act(() => observe?.(owner));
+    expect(await screen.findByText("#123456")).toBeInTheDocument();
+    vi.mocked(signOutOfGoogle).mockResolvedValueOnce(undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
+    expect(client.getQueriesData({ queryKey: ["planner-session", "owner"] })).toEqual([]);
+    expect(screen.queryByText("#123456")).not.toBeInTheDocument();
+  });
+
+  it("denies other users before making a tag request", async () => {
+    vi.mocked(verifySession).mockRejectedValueOnce(new AuthAccessError(403));
+    await openTags();
+    act(() => observe?.({ ...owner, uid: "other" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("does not have access");
+    expect(fetchTags).not.toHaveBeenCalled();
+  });
+
+  it("discards a catalog response that completes after the session ends", async () => {
+    const pending = pendingResponse();
+    fetchTags.mockReturnValueOnce(pending.promise);
+    const client = await openTags();
+    act(() => observe?.(owner));
+    await waitFor(() => expect(fetchTags).toHaveBeenCalledOnce());
+    act(() => observe?.(null));
+    await screen.findByRole("button", { name: "Sign in with Google" });
+    await act(async () => pending.resolve(Response.json([sample])));
+    expect(fetchTags.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(client.getQueriesData({ queryKey: ["planner-session", "owner"] })).toEqual([]);
+    expect(screen.queryByText("#123456")).not.toBeInTheDocument();
+  });
+
+  it("shows both field errors and preserves a draft through conflict and service failure", async () => {
+    fetchTags.mockResolvedValueOnce(Response.json([sample]));
+    await openTags();
+    act(() => observe?.(owner));
+    const add = await screen.findByRole("button", { name: "Add tag" });
+    const name = screen.getByLabelText("Name");
+    const color = screen.getByLabelText("Hex color");
+    const picker = screen.getByLabelText("Choose tag color");
+    fireEvent.change(color, { target: { value: "#abc" } });
+    fireEvent.click(add);
+    await screen.findByText(/between 1 and 40/);
+    expect(name).toHaveAccessibleDescription(/between 1 and 40/);
+    expect(color).toHaveAccessibleDescription(/six-digit hex/);
+
+    fireEvent.change(name, { target: { value: "Draft" } });
+    fireEvent.input(picker, { target: { value: "#aabbcc" } });
+    expect(color).toHaveValue("#AABBCC");
+    fireEvent.change(color, { target: { value: "#4590ab" } });
+    expect(picker).toHaveValue("#4590ab");
+
+    fetchTags.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    fireEvent.click(add);
+    await screen.findByText(/that name already exists/);
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue("Draft");
+    expect(color).toHaveValue("#4590ab");
+
+    fireEvent.change(name, { target: { value: "Revised" } });
+    fetchTags.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    fireEvent.click(add);
+    expect(await screen.findByText(/could not save/i)).toHaveAttribute(
+      "data-slot",
+      "alert-description",
+    );
+    expect(name).toHaveValue("Revised");
+    expect(color).toHaveValue("#4590ab");
+
+    const created = {
+      ...sample,
+      id: "550e8400-e29b-41d4-a716-446655440001",
+      name: "Revised",
+      color: "#4590AB",
+    };
+    fetchTags
+      .mockResolvedValueOnce(Response.json(created))
+      .mockResolvedValueOnce(Response.json([sample, created]));
+    fireEvent.click(add);
+    await screen.findByRole("button", { name: "Edit Revised" });
+    await waitFor(() => expect(name).toHaveValue(""));
+    expect(color).toHaveValue("#059669");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Revised" }));
+    expect(name).toHaveValue("Revised");
+    fireEvent.change(name, { target: { value: "Unsaved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit work" }));
+    expect(name).toHaveValue("work");
+    expect(color).toHaveValue("#123456");
+  });
+
+  it("retries a load failure, validates hex, saves edits, and confirms deletion", async () => {
+    fetchTags.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    fetchTags.mockResolvedValueOnce(Response.json([sample]));
+    await openTags();
+    act(() => observe?.(owner));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit work" }));
+    const form = within(screen.getByRole("region", { name: "Edit work" }));
+    fireEvent.change(form.getByLabelText("Hex color"), { target: { value: "#abc" } });
+    fireEvent.click(form.getByRole("button", { name: "Save changes" }));
+    expect(await form.findByText(/six-digit hex/)).toBeInTheDocument();
+    expect(fetchTags).toHaveBeenCalledTimes(2);
+    const updated = { ...sample, name: "Work plan", color: "#FE12AB" };
+    fetchTags
+      .mockResolvedValueOnce(Response.json(updated))
+      .mockResolvedValueOnce(Response.json([updated]));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: updated.name } });
+    fireEvent.change(form.getByLabelText("Hex color"), { target: { value: "#fe12ab" } });
+    fireEvent.click(form.getByRole("button", { name: "Save changes" }));
+    const remove = await screen.findByRole("button", { name: "Delete Work plan" });
+    expect(screen.getByText("#FE12AB")).toBeInTheDocument();
+    fireEvent.click(remove);
+    const firstDialog = await screen.findByRole("alertdialog", { name: "Delete Work plan?" });
+    const cancel = within(firstDialog).getByRole("button", { name: "Cancel" });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(remove).toHaveFocus());
+    expect(fetchTags).toHaveBeenCalledTimes(4);
+
+    const pending = pendingResponse();
+    fetchTags.mockReturnValueOnce(pending.promise);
+    fireEvent.click(remove);
+    const dialog = within(await screen.findByRole("alertdialog"));
+    const confirm = dialog.getByRole("button", { name: "Delete tag" });
+    confirm.focus();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirm).toBeDisabled());
+    fireEvent.keyDown(confirm, { key: "Escape" });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await act(async () => pending.resolve(new Response(null, { status: 503 })));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(/could not save/i);
+    fetchTags
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json([]));
+    fireEvent.click(confirm);
+    expect(await screen.findByText("You have no tags yet.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "New tag" })).toHaveFocus());
+    expect(fetchTags).toHaveBeenCalledTimes(7);
+  });
+});

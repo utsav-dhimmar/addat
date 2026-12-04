@@ -1,0 +1,12 @@
+$kind: http-request
+name: Delete tag
+order: 6000
+method: DELETE
+url: "{{baseUrl}}/api/tags/{{tagId}}"
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Returns 204', () => {
+        pm.response.to.have.status(204);
+      });

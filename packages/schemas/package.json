@@ -6,6 +6,7 @@
     "./auth-session": "./src/auth-session.ts",
     "./error-response": "./src/error-response.ts",
     "./health-response": "./src/health-response.ts",
+    "./tag": "./src/tag.ts",
     "./week-info": "./src/week-info.ts"
   },
   "scripts": {

@@ -1,0 +1,7 @@
+$kind: collection
+name: Tags
+description: Run in order against a non-production Addat API with baseUrl and firebaseIdToken set in the active environment.
+auth:
+  type: bearer
+  credentials:
+    token: "{{firebaseIdToken}}"

@@ -1,0 +1,13 @@
+$kind: http-request
+name: List tags
+order: 1000
+method: GET
+url: "{{baseUrl}}/api/tags"
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Returns 200', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json()).to.be.an('array');
+      });

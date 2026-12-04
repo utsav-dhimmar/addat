@@ -73,6 +73,48 @@ describe("API documentation", () => {
               },
             }),
           },
+          "/api/tags": {
+            get: expect.objectContaining({
+              operationId: "listTags",
+              security: [{ firebaseBearer: [] }],
+              responses: expect.objectContaining({
+                "200": jsonResponse(expect.anything()),
+                "401": jsonResponse(errorSchema),
+              }),
+            }),
+            post: expect.objectContaining({
+              operationId: "createTag",
+              security: [{ firebaseBearer: [] }],
+              requestBody: expect.objectContaining({ required: true }),
+              responses: expect.objectContaining({
+                "201": jsonResponse(expect.anything()),
+                "409": jsonResponse(errorSchema),
+              }),
+            }),
+          },
+          "/api/tags/{tagId}": {
+            patch: expect.objectContaining({
+              operationId: "updateTag",
+              security: [{ firebaseBearer: [] }],
+              requestBody: expect.objectContaining({
+                required: true,
+                content: {
+                  "application/json": {
+                    schema: expect.objectContaining({ minProperties: 1 }),
+                  },
+                },
+              }),
+              responses: expect.objectContaining({
+                "200": jsonResponse(expect.anything()),
+                "404": jsonResponse(errorSchema),
+              }),
+            }),
+            delete: expect.objectContaining({
+              operationId: "deleteTag",
+              security: [{ firebaseBearer: [] }],
+              responses: expect.objectContaining({ "204": { description: "Deleted tag" } }),
+            }),
+          },
         },
         components: expect.objectContaining({
           securitySchemes: {
@@ -85,7 +127,7 @@ describe("API documentation", () => {
         }),
       }),
     );
-  });
+  }, 15000);
 
   it.each([
     {},

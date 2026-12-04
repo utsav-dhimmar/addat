@@ -1,5 +1,12 @@
 import { CalendarCheck } from "lucide-react";
-import { Link, Outlet, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import {
+  Link,
+  Outlet,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+} from "@tanstack/react-router";
 import type { RouterHistory } from "@tanstack/react-router";
 import { AboutPage } from "./pages/about-page";
 import { HomePage } from "./pages/home-page";
@@ -11,7 +18,7 @@ function RootLayout() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
-        <nav className="mx-auto flex max-w-3xl items-center gap-6 px-4 py-3">
+        <nav className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <Link to="/" className="flex items-center gap-2 text-lg font-semibold">
             <CalendarCheck className="size-5 text-emerald-600" aria-hidden="true" />
             Addat
@@ -40,6 +47,13 @@ function RootLayout() {
           </Link>
           <Link to="/planner" className="text-slate-600 hover:text-slate-900">
             Planner
+          </Link>
+          <Link
+            to="/tags"
+            className="text-slate-600 hover:text-slate-900"
+            activeProps={{ className: "font-semibold text-emerald-700" }}
+          >
+            Tags
           </Link>
         </nav>
       </header>
@@ -79,7 +93,19 @@ const plannerRoute = createRoute({
   component: PlannerPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, statusRoute, aboutRoute, plannerRoute]);
+const tagsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/tags",
+  component: lazyRouteComponent(() => import("./pages/tags-page"), "TagsPage"),
+});
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  statusRoute,
+  aboutRoute,
+  plannerRoute,
+  tagsRoute,
+]);
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter(history ? { routeTree, history } : { routeTree });

@@ -1,0 +1,22 @@
+$kind: http-request
+name: Create tag
+order: 3000
+method: POST
+url: "{{baseUrl}}/api/tags"
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{"name":"{{tagName}}","color":"#123456"}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |
+      pm.collectionVariables.set('tagName', 'Postman tag ' + Date.now());
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Returns 201', () => {
+        pm.response.to.have.status(201);
+        pm.collectionVariables.set('tagId', pm.response.json().id);
+      });

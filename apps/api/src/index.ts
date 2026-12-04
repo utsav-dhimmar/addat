@@ -3,12 +3,14 @@ import { authSessionRoutes } from "./auth/session-routes";
 import { weekInfoRoutes } from "./calendar/week-info-routes";
 import { createDocumentationRoutes } from "./documentation/documentation-routes";
 import { healthRoutes } from "./health/health-routes";
+import { tagRoutes } from "./tags/tag-routes";
 import type { WorkerEnv } from "./worker-env";
 
 const app = new OpenAPIHono<WorkerEnv>()
   .route("/api", authSessionRoutes)
   .route("/api", healthRoutes)
   .route("/api", weekInfoRoutes)
+  .route("/api", tagRoutes)
   .notFound((c) => c.json({ error: "Not found" }, 404))
   .onError((error, c) => {
     console.error("Unhandled API error:", error);

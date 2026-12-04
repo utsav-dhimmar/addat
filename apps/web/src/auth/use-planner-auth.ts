@@ -16,12 +16,18 @@ type AuthState =
   | { state: "loading" }
   | { state: "signed-out"; message?: string }
   | { state: "error"; message: string }
-  | { state: "user"; user: AuthUser; key: SessionQueryKey };
+  | { state: "user"; user: AuthUser; key: SessionQueryKey; signal: AbortSignal };
 
 type View =
   | Exclude<AuthState, { state: "user" }>
   | { state: "denied" }
-  | { state: "authorized"; session: AuthSession };
+  | {
+      state: "authorized";
+      session: AuthSession;
+      user: AuthUser;
+      key: SessionQueryKey;
+      signal: AbortSignal;
+    };
 
 let authObservation = 0;
 
@@ -31,9 +37,12 @@ export function usePlannerAuth() {
   const queryClient = useQueryClient();
 
   const previousKey = useRef<SessionQueryKey | undefined>(undefined);
+  const lifetime = useRef<AbortController | undefined>(undefined);
   const clearPreviousSession = useCallback(() => {
+    lifetime.current?.abort();
+    lifetime.current = undefined;
     if (previousKey.current) {
-      queryClient.removeQueries({ queryKey: previousKey.current, exact: true });
+      queryClient.removeQueries({ queryKey: previousKey.current });
       previousKey.current = undefined;
     }
   }, [queryClient]);
@@ -48,7 +57,8 @@ export function usePlannerAuth() {
         if (user) {
           const key: SessionQueryKey = ["planner-session", user.uid, ++authObservation];
           previousKey.current = key;
-          setAuth({ state: "user", user, key });
+          lifetime.current = new AbortController();
+          setAuth({ state: "user", user, key, signal: lifetime.current.signal });
         } else {
           setAuth({ state: "signed-out" });
         }
@@ -85,7 +95,13 @@ export function usePlannerAuth() {
   } else if (session.isPending) {
     view = { state: "loading" };
   } else if (session.isSuccess) {
-    view = { state: "authorized", session: session.data };
+    view = {
+      state: "authorized",
+      session: session.data,
+      user: auth.user,
+      key: auth.key,
+      signal: auth.signal,
+    };
   } else if (session.error instanceof AuthAccessError) {
     view =
       session.error.status === 403

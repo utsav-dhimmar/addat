@@ -1,0 +1,18 @@
+$kind: http-request
+name: Rename and recolor
+order: 5000
+method: PATCH
+url: "{{baseUrl}}/api/tags/{{tagId}}"
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{"name":"{{tagName}} edited","color":"#ABCDEF"}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Returns 200', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json()).to.include({ id: pm.collectionVariables.get('tagId'), color: '#ABCDEF' });
+      });

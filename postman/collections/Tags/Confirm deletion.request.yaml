@@ -1,0 +1,12 @@
+$kind: http-request
+name: Confirm deletion
+order: 7000
+method: DELETE
+url: "{{baseUrl}}/api/tags/{{tagId}}"
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Returns 404', () => {
+        pm.response.to.have.status(404);
+      });
