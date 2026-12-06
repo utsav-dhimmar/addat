@@ -6,6 +6,12 @@
 4. Find the owner's Firebase UID in Firebase Authentication's Users list after the first Google sign-in. Until the UID is configured, the session endpoint fails closed; the sign-in screen can still render. Use the UID, not an email address, for the allowlist.
 5. Run `pnpm dev`, open the Vite URL, then visit `/planner`. Sign in with Google. The app sends the Firebase ID token to `GET /api/auth/session`; only the allowlisted UID receives the planner landing screen. `/`, `/about`, `/status`, `/api/health`, and `/api/week-info` remain public.
 
-The client and Worker project IDs must match. If a user is recreated and gets a new UID, update the Worker secret. No service-account private key is used by the Worker.
+The client and Worker project IDs must match. If a user is recreated and gets a new UID, update the Worker secret. Firebase ID token verification uses the project's public signing keys.
 
 For a production web build, supply the four public Firebase settings as build environment variables. They take precedence over local dotenv values. Configure `FIREBASE_PROJECT_ID` as a deployed Worker variable in Cloudflare and set the owner binding with `pnpm --filter @repo/api exec wrangler secret put ALLOWED_FIREBASE_UID`.
+
+## Habit calendar
+
+Set `OWNER_TIME_ZONE` in the root `.env` for local tracking and in the deployed environment's Wrangler `vars` for production. Use the owner's IANA timezone, such as `Asia/Kolkata` or `America/New_York`. Restart the local Worker after changing the setting. Habit requests use this timezone to decide which calendar date is today and return HTTP 503 when it is missing or invalid. Keep the timezone consistent across deployments for the same tracker.
+
+Habit data uses the same Worker-only Firestore service account bindings as Tags. Use a dedicated Firebase project and its own Firebase configuration and service account when verifying persistence outside production.

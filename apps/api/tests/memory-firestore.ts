@@ -1,0 +1,103 @@
+import { z } from "@hono/zod-openapi";
+import { FirestoreError, firestoreDocumentSchema } from "../src/firestore";
+import type { Firestore, FirestoreDocument } from "../src/firestore";
+
+const writesSchema = z.object({
+  writes: z.array(
+    z.union([
+      z.object({
+        update: firestoreDocumentSchema,
+        currentDocument: z.object({ exists: z.literal(false) }).optional(),
+      }),
+      z.object({ delete: z.string() }),
+    ]),
+  ),
+});
+const querySchema = z.object({
+  structuredQuery: z.object({
+    from: z.tuple([z.object({ collectionId: z.literal("entries") })]),
+    orderBy: z.tuple([
+      z.object({
+        field: z.object({ fieldPath: z.literal("__name__") }),
+        direction: z.literal("ASCENDING"),
+      }),
+    ]),
+    startAt: z.object({
+      values: z.tuple([z.object({ referenceValue: z.string() })]),
+      before: z.literal(true),
+    }),
+    endAt: z.object({
+      values: z.tuple([z.object({ referenceValue: z.string() })]),
+      before: z.literal(false),
+    }),
+  }),
+});
+
+export function memoryFirestore() {
+  const documents = "projects/demo-addat/databases/(default)/documents";
+  const data = new Map<string, FirestoreDocument>();
+  const requests: string[] = [];
+  let transaction = 0;
+  let failCommit = false;
+  const db: Firestore = {
+    documents,
+    async request(path, body) {
+      requests.push(path);
+      if (path === ":beginTransaction") return { transaction: String(++transaction) };
+      if (path === ":rollback") return {};
+      if (path === ":batchGet") {
+        const { documents: names } = z.object({ documents: z.array(z.string()) }).parse(body);
+        return names.map((name) => {
+          const found = data.get(name);
+          return found ? { found } : { missing: name };
+        });
+      }
+      if (path === ":commit") {
+        if (failCommit) {
+          failCommit = false;
+          throw new FirestoreError("ABORTED");
+        }
+        const { writes } = writesSchema.parse(body);
+        for (const write of writes) {
+          if ("update" in write) {
+            if (write.currentDocument && data.has(write.update.name)) {
+              throw new FirestoreError("ALREADY_EXISTS");
+            }
+            data.set(write.update.name, write.update);
+          } else {
+            data.delete(write.delete);
+          }
+        }
+        return {};
+      }
+      if (path.endsWith(":runQuery")) {
+        const { structuredQuery } = querySchema.parse(body);
+        const prefix = `${documents}${path.slice(0, -":runQuery".length)}/entries/`;
+        const from = structuredQuery.startAt.values[0].referenceValue;
+        const to = structuredQuery.endAt.values[0].referenceValue;
+        return [...data.keys()]
+          .toSorted()
+          .filter((name) => name.startsWith(prefix) && name >= from && name <= to)
+          .map((name) => ({ document: data.get(name) }));
+      }
+      const collection = path.split("?")[0];
+      if (collection?.endsWith("/habits")) {
+        const prefix = documents + collection + "/";
+        return {
+          documents: [...data.values()].filter(
+            (doc) => doc.name.startsWith(prefix) && !doc.name.slice(prefix.length).includes("/"),
+          ),
+        };
+      }
+      throw new Error("Unexpected Firestore request: " + path);
+    },
+  };
+  return {
+    db,
+    data,
+    requests,
+    failNextCommit() {
+      failCommit = true;
+    },
+  };
+}

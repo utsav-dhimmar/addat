@@ -49,6 +49,13 @@ function RootLayout() {
             Planner
           </Link>
           <Link
+            to="/habits"
+            className="text-slate-600 hover:text-slate-900"
+            activeProps={{ className: "font-semibold text-emerald-700" }}
+          >
+            Habits
+          </Link>
+          <Link
             to="/tags"
             className="text-slate-600 hover:text-slate-900"
             activeProps={{ className: "font-semibold text-emerald-700" }}
@@ -99,11 +106,18 @@ const tagsRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/tags-page"), "TagsPage"),
 });
 
+const habitsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/habits",
+  component: lazyRouteComponent(() => import("./pages/habits-page"), "HabitsPage"),
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   statusRoute,
   aboutRoute,
   plannerRoute,
+  habitsRoute,
   tagsRoute,
 ]);
 

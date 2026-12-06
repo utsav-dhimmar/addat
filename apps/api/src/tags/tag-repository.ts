@@ -1,8 +1,13 @@
 import { createTagSchema, normalizeTagName, tagSchema } from "@repo/schemas/tag";
 import type { CreateTag, Tag, UpdateTag } from "@repo/schemas/tag";
 import { z } from "@hono/zod-openapi";
-import { FirestoreError, firestoreDocumentSchema, runFirestoreTransaction } from "./firestore";
-import type { Firestore, FirestoreDocument, FirestoreWrite } from "./firestore";
+import {
+  FirestoreError,
+  firestoreDocumentSchema,
+  firestoreOwnerKey,
+  runFirestoreTransaction,
+} from "../firestore";
+import type { Firestore, FirestoreDocument, FirestoreWrite } from "../firestore";
 
 const pageSchema = z.object({
   documents: z.array(firestoreDocumentSchema).optional(),
@@ -74,12 +79,7 @@ function writeDocument(
  * Storage and decoding errors propagate to the route as service failures.
  */
 export function createTagRepository(db: Firestore, uid: string): TagRepository {
-  // Encode the UID without path separators or collisions between literal and escaped bytes.
-  const ownerId = btoa(String.fromCharCode(...new TextEncoder().encode(uid)))
-    .replaceAll("/", "_")
-    .replaceAll("+", "-")
-    .replace(/=+$/, "");
-  const path = `/tagCatalogs/${ownerId}`;
+  const path = `/tagCatalogs/${firestoreOwnerKey(uid)}`;
   const root = db.documents + path;
   const tagPath = (id: string) => `${root}/tags/${id}`;
 

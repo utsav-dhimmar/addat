@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./habit-tracking": "./src/habit-tracking.ts",
     "./iso-week": "./src/iso-week.ts"
   },
   "scripts": {
