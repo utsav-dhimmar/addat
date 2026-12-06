@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import type { TokenVerifier } from "../auth/owner-service";
 import { requireOwner } from "../auth/require-owner";
 import type { WorkerEnv } from "../worker-env";
-import { connectFirestore } from "./firestore";
+import { connectFirestore } from "../firestore";
 import {
   createTagOperation,
   deleteTagOperation,

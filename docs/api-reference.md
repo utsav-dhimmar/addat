@@ -12,8 +12,8 @@ API_DOCS_ENABLED=true
 
 Start both dev servers with `pnpm dev` from the repository root, or restart
 them if they are already running. Open `/docs` on the Vite origin. Scalar loads the same-origin
-`/openapi.yaml` and sends test requests directly to the API. The session operation
-requires a Firebase ID token. The Worker generates the OpenAPI 3.1 document from
+`/openapi.yaml` and sends test requests directly to the API. The session, tag,
+and habit operations require a Firebase ID token. The Worker generates the OpenAPI 3.1 document from
 the registered Hono operations and shared Zod schemas.
 
 Run `pnpm --filter @repo/api validate:openapi` to validate the generated YAML

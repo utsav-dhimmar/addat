@@ -1,3 +1,4 @@
+import type { ownerCalendar } from "@repo/domain/habit-tracking";
 import type { AuthSession } from "@repo/schemas/auth-session";
 
 export type WorkerEnv = {
@@ -8,6 +9,7 @@ export type WorkerEnv = {
     API_DOCS_ENABLED?: string;
     FIRESTORE_SERVICE_ACCOUNT_EMAIL?: string;
     FIRESTORE_PRIVATE_KEY?: string;
+    OWNER_TIME_ZONE?: string;
   };
-  Variables: { authUser: AuthSession };
+  Variables: { authUser: AuthSession; habitCalendar: ReturnType<typeof ownerCalendar> };
 };

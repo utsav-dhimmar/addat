@@ -1,6 +1,6 @@
 import { importPKCS8, SignJWT } from "jose";
 import { z } from "@hono/zod-openapi";
-import type { WorkerEnv } from "../worker-env";
+import type { WorkerEnv } from "./worker-env";
 
 const tokenUrl = "https://oauth2.googleapis.com/token";
 const tokenSchema = z.object({ access_token: z.string().min(1) });
@@ -78,9 +78,24 @@ export const firestoreDocumentSchema = z.object({
   name: z.string(),
   fields: z.record(z.string(), z.object({ stringValue: z.string() })),
 });
-const readSchema = z
-  .array(z.union([z.object({ found: firestoreDocumentSchema }), z.object({ missing: z.string() })]))
-  .length(1);
+const readSchema = z.array(
+  z.union([z.object({ found: firestoreDocumentSchema }), z.object({ missing: z.string() })]),
+);
+
+export function firestoreOwnerKey(uid: string) {
+  return btoa(String.fromCharCode(...new TextEncoder().encode(uid)))
+    .replaceAll("/", "_")
+    .replaceAll("+", "-")
+    .replace(/=+$/, "");
+}
+
+export async function readFirestoreDocuments(db: Firestore, names: string[], transaction?: string) {
+  const rows = readSchema.parse(
+    await db.request(":batchGet", { documents: names, ...(transaction ? { transaction } : {}) }),
+  );
+  return new Map(rows.flatMap((row) => ("found" in row ? [[row.found.name, row.found]] : [])));
+}
+
 /** Runs replay-safe document reads and writes with bounded retries for transaction conflicts. */
 export async function runFirestoreTransaction<T>(
   db: Firestore,
@@ -97,10 +112,8 @@ export async function runFirestoreTransaction<T>(
     const writes: FirestoreWrite[] = [];
     try {
       const result = await run(async (name) => {
-        const [entry] = readSchema.parse(
-          await db.request(":batchGet", { documents: [name], transaction }),
-        );
-        return entry && "found" in entry ? entry.found : undefined;
+        const documents = await readFirestoreDocuments(db, [name], transaction);
+        return documents.get(name);
       }, writes);
       if (writes.length) await db.request(":commit", { transaction, writes });
       else await db.request(":rollback", { transaction });

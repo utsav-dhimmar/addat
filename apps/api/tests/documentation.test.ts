@@ -115,6 +115,95 @@ describe("API documentation", () => {
               responses: expect.objectContaining({ "204": { description: "Deleted tag" } }),
             }),
           },
+          "/api/habits": {
+            get: expect.objectContaining({
+              operationId: "listHabits",
+              security: [{ firebaseBearer: [] }],
+              responses: expect.objectContaining({
+                "200": jsonResponse({ $ref: "#/components/schemas/HabitList" }),
+                "503": jsonResponse(errorSchema),
+              }),
+            }),
+            post: expect.objectContaining({
+              operationId: "createHabit",
+              security: [{ firebaseBearer: [] }],
+              requestBody: expect.objectContaining({ required: true }),
+              responses: expect.objectContaining({
+                "201": jsonResponse({ $ref: "#/components/schemas/HabitSummary" }),
+                "400": jsonResponse(errorSchema),
+              }),
+            }),
+          },
+          "/api/habits/{habitId}": {
+            patch: expect.objectContaining({
+              operationId: "changeHabit",
+              security: [{ firebaseBearer: [] }],
+              requestBody: expect.objectContaining({
+                required: true,
+                content: {
+                  "application/json": { schema: { $ref: "#/components/schemas/ChangeHabit" } },
+                },
+              }),
+              responses: expect.objectContaining({
+                "200": jsonResponse({ $ref: "#/components/schemas/HabitSummary" }),
+                "409": jsonResponse(errorSchema),
+              }),
+            }),
+          },
+          "/api/habits/{habitId}/entries": {
+            get: expect.objectContaining({
+              operationId: "listHabitEntries",
+              security: [{ firebaseBearer: [] }],
+              parameters: expect.arrayContaining([
+                expect.objectContaining({
+                  name: "from",
+                  in: "query",
+                  required: true,
+                  schema: { type: "string", format: "date" },
+                }),
+                expect.objectContaining({
+                  name: "to",
+                  in: "query",
+                  required: true,
+                  schema: { type: "string", format: "date" },
+                }),
+              ]),
+              responses: expect.objectContaining({
+                "200": jsonResponse({ $ref: "#/components/schemas/HabitHistory" }),
+                "400": jsonResponse(errorSchema),
+              }),
+            }),
+          },
+          "/api/habits/{habitId}/entries/{date}": {
+            put: expect.objectContaining({
+              operationId: "saveHabitEntry",
+              security: [{ firebaseBearer: [] }],
+              parameters: expect.arrayContaining([
+                expect.objectContaining({ name: "date", in: "path", required: true }),
+              ]),
+              requestBody: expect.objectContaining({ required: true }),
+              responses: expect.objectContaining({
+                "200": jsonResponse({ $ref: "#/components/schemas/SavedHabitEntry" }),
+                "404": jsonResponse(errorSchema),
+              }),
+            }),
+            delete: expect.objectContaining({
+              operationId: "clearHabitEntry",
+              security: [{ firebaseBearer: [] }],
+              parameters: expect.arrayContaining([
+                expect.objectContaining({
+                  name: "date",
+                  in: "path",
+                  required: true,
+                  schema: { type: "string", format: "date" },
+                }),
+              ]),
+              responses: expect.objectContaining({
+                "204": { description: "Entry cleared" },
+                "400": jsonResponse(errorSchema),
+              }),
+            }),
+          },
         },
         components: expect.objectContaining({
           securitySchemes: {

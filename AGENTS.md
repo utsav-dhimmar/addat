@@ -7,6 +7,10 @@
 - Use **OpenSpec** for specification-driven development. Treat approved specifications in `openspec/`, architecture decisions, and repository conventions as the single source of truth.
 - Implement only the scope of the current task. Do not invent requirements, add multi-user features, or expand scope without explicit approval.
 
+## Project Handoff
+
+- Read the [habit tracking roadmap](docs/habit-tracking-roadmap.md) for the implementation baseline, planned build order, and next OpenSpec change. Check active OpenSpec changes and the code for progress since the roadmap was recorded.
+
 ---
 
 ## Non-Negotiable Engineering Rules
