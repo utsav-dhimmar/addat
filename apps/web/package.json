@@ -5,10 +5,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "prebuild": "tsr generate",
+    "generate:routes": "tsr generate",
+    "check:routes": "tsr generate && vitest run --config vitest.routes.config.ts",
     "preview": "vite preview",
     "lint": "oxlint --react-plugin .",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "pretypecheck": "tsr generate",
+    "typecheck": "tsc --noEmit",
+    "pretest": "tsr generate",
+    "test": "vitest run"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",
@@ -25,6 +30,8 @@
   "devDependencies": {
     "@repo/config": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/router-cli": "1.168.2",
+    "@tanstack/router-plugin": "1.170.0",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.20.7",

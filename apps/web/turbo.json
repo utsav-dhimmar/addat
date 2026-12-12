@@ -1,7 +1,22 @@
 {
   "extends": ["//"],
   "tasks": {
+    "generate:routes": {
+      "inputs": ["$TURBO_DEFAULT$", "tsr.config.json", "src/routes/**"],
+      "outputs": ["src/routeTree.gen.ts"]
+    },
+    "check:routes": {
+      "dependsOn": ["generate:routes"],
+      "outputs": []
+    },
+    "typecheck": {
+      "dependsOn": ["generate:routes"]
+    },
+    "test": {
+      "dependsOn": ["generate:routes"]
+    },
     "build": {
+      "dependsOn": ["generate:routes"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.env"],
       "env": [
         "VITE_FIREBASE_API_KEY",

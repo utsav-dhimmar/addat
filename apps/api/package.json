@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --cwd ../.. --envFile .env",
+    "dev": "wrangler dev --cwd ../.. --config wrangler.dev.jsonc --envFile .env",
     "build": "wrangler deploy --dry-run --outdir dist",
     "lint": "oxlint .",
     "test": "vitest run",

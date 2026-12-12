@@ -9,6 +9,8 @@ export const tagColorSchema = z
   .toUpperCase();
 /** Stable identifier used by the catalog and item routes. */
 export const tagIdSchema = z.uuid();
+/** Path parameters for tag item routes; mirrors the habit params placement. */
+export const tagParamsSchema = z.object({ tagId: tagIdSchema });
 
 /** Produces the NFC and lowercase uniqueness key without changing the stored display name. */
 export function normalizeTagName(name: string) {

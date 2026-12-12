@@ -10,5 +10,11 @@
     "ban-ts-comment": "error",
     "react-in-jsx-scope": "off"
   },
-  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "**/.wrangler/**", "**/.turbo/**"]
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "**/.wrangler/**",
+    "**/.turbo/**",
+    "apps/web/src/routeTree.gen.ts"
+  ]
 }

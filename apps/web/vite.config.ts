@@ -1,5 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
@@ -25,7 +26,9 @@ export default defineConfig({
     ]),
   ),
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  plugins: [react(), tailwindcss()],
+  // Route generation runs before React; tsr.config.json is the shared config
+  // for this plugin and the standalone `tsr generate` check.
+  plugins: [tanstackRouter(), react(), tailwindcss()],
   server: {
     proxy: {
       // Forward API calls to the locally running worker (pnpm turbo run dev).

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createTagSchema, normalizeTagName, tagNameSchema, updateTagSchema } from "../src/tag";
+import {
+  createTagSchema,
+  normalizeTagName,
+  tagParamsSchema,
+  tagNameSchema,
+  updateTagSchema,
+} from "../src/tag";
 
 describe("tag schemas", () => {
   it("trims names, preserves display case, and canonicalizes color", () => {
@@ -24,5 +30,15 @@ describe("tag schemas", () => {
     expect(updateTagSchema.safeParse({ name: "Work" }).success).toBe(true);
     expect(updateTagSchema.safeParse({ color: "#123456" }).success).toBe(true);
     expect(updateTagSchema.safeParse({ name: "Work", id: "extra" }).success).toBe(false);
+  });
+
+  it("accepts UUID path parameters and rejects malformed tag IDs", () => {
+    const id = "0b6aa72a-2d63-4c02-8a2c-6a5f420ee498";
+    expect(tagParamsSchema.parse({ tagId: id })).toEqual({ tagId: id });
+    for (const malformed of ["", "not-a-uuid", "0b6aa72a2d634c028a2c6a5f420ee498", "12345"]) {
+      expect(tagParamsSchema.safeParse({ tagId: malformed }).success).toBe(false);
+    }
+    expect(tagParamsSchema.safeParse({}).success).toBe(false);
+    expect(tagParamsSchema.safeParse({ tagId: 42 }).success).toBe(false);
   });
 });

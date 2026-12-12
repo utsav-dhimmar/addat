@@ -1,8 +1,8 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { onlineManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { StatusPage } from "../src/pages/status-page";
-import { renderWithQuery } from "./render-with-query";
+import { StatusPage } from "@/features/status/status-page";
+import { renderWithQuery, testQueryClient } from "./test-utils";
 
 afterEach(() => {
   cleanup();
@@ -24,6 +24,19 @@ function stubFetchWith(body: unknown, status: number) {
 }
 
 describe("StatusPage", () => {
+  it("requests live health again on an immediate remount", async () => {
+    const client = testQueryClient();
+    stubFetchWith(
+      { status: "ok", service: "addat-api", timestamp: "2026-11-29T12:00:00.000Z" },
+      200,
+    );
+    const first = renderWithQuery(<StatusPage />, client);
+    await screen.findByText("ok");
+    first.unmount();
+    renderWithQuery(<StatusPage />, client);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  });
+
   it("shows a loading state first, then the live status on success", async () => {
     stubFetchWith(
       { status: "ok", service: "addat-api", timestamp: "2026-11-29T12:00:00.000Z" },
@@ -37,7 +50,7 @@ describe("StatusPage", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /service status/i })).toBeInTheDocument();
     });
-    expect(screen.getByText("ok")).toBeInTheDocument();
+    expect(await screen.findByText("ok")).toBeInTheDocument();
     expect(screen.getByText("addat-api")).toBeInTheDocument();
     expect(screen.getByText("2026-11-29T12:00:00.000Z")).toBeInTheDocument();
   });

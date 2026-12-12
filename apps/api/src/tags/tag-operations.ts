@@ -2,8 +2,8 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { errorResponseSchema } from "@repo/schemas/error-response";
 import {
   createTagSchema,
-  tagIdSchema,
   tagListSchema,
+  tagParamsSchema,
   tagSchema,
   updateTagSchema,
 } from "@repo/schemas/tag";
@@ -19,7 +19,7 @@ const common = {
 const invalid = error("Invalid tag input");
 const missing = error("Tag not found");
 const conflict = error("Tag name already exists");
-const params = z.object({ tagId: tagIdSchema });
+const params = tagParamsSchema;
 
 export const listTagsOperation = createRoute({
   method: "get",

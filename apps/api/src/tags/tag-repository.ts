@@ -1,18 +1,13 @@
 import { createTagSchema, normalizeTagName, tagSchema } from "@repo/schemas/tag";
 import type { CreateTag, Tag, UpdateTag } from "@repo/schemas/tag";
-import { z } from "@hono/zod-openapi";
 import {
   FirestoreError,
-  firestoreDocumentSchema,
   firestoreOwnerKey,
+  listFirestoreCollection,
   runFirestoreTransaction,
 } from "../firestore";
-import type { Firestore, FirestoreDocument, FirestoreWrite } from "../firestore";
-
-const pageSchema = z.object({
-  documents: z.array(firestoreDocumentSchema).optional(),
-  nextPageToken: z.string().optional(),
-});
+import type { Firestore, FirestoreDocument, FirestoreWrite } from "../firestore.types";
+import type { TagRepository } from "./tag-repository.types";
 
 const starters: CreateTag[] = [
   { name: "work", color: "#2563EB" },
@@ -27,27 +22,6 @@ export class TagRepositoryError extends Error {
   constructor(readonly kind: "duplicate" | "missing") {
     super(kind);
   }
-}
-
-/** An owner-scoped catalog. All operations initialize starter tags on first access. */
-export interface TagRepository {
-  /** Returns all persisted tags, ordered by display name. */
-  list(): Promise<Tag[]>;
-  /**
-   * Reserves the normalized name and returns the new tag.
-   * @throws {TagRepositoryError} If the name is in use.
-   */
-  create(input: CreateTag): Promise<Tag>;
-  /**
-   * Applies the supplied fields while preserving the tag ID.
-   * @throws {TagRepositoryError} If the tag is missing or the name is in use.
-   */
-  update(id: string, input: UpdateTag): Promise<Tag>;
-  /**
-   * Releases the name for reuse.
-   * @throws {TagRepositoryError} If the tag is missing.
-   */
-  remove(id: string): Promise<void>;
 }
 
 function tagFromDocument(doc: FirestoreDocument): Tag {
@@ -119,15 +93,8 @@ export function createTagRepository(db: Firestore, uid: string): TagRepository {
   return {
     async list() {
       await initialize();
-      const tags: Tag[] = [];
-      let pageToken: string | undefined;
-      do {
-        const query = new URLSearchParams({ pageSize: "100" });
-        if (pageToken) query.set("pageToken", pageToken);
-        const page = pageSchema.parse(await db.request(`${path}/tags?${query}`));
-        tags.push(...(page.documents ?? []).map(tagFromDocument));
-        pageToken = page.nextPageToken;
-      } while (pageToken);
+      const documents = await listFirestoreCollection(db, `${path}/tags`);
+      const tags = documents.map(tagFromDocument);
       return tags.toSorted((a, b) => a.name.localeCompare(b.name));
     },
     async create(input: CreateTag) {
