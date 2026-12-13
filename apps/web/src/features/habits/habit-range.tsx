@@ -1,7 +1,7 @@
 import { habitDateSchema, historyRangeSchema } from "@repo/schemas/habit";
 import type { HabitSummary, HistoryRange } from "@repo/schemas/habit";
 import { Button } from "@repo/ui/components/button";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@repo/ui/components/field";
+import { Field, FieldError, FieldLabel } from "@repo/ui/components/field";
 import { Input } from "@repo/ui/components/input";
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
@@ -47,52 +47,51 @@ export function HistoryRangeSelection({
   }
 
   return (
-    <form noValidate className="flex flex-col gap-3" onSubmit={load}>
-      <FieldGroup className="sm:grid sm:grid-cols-2">
-        <Field data-invalid={invalidFrom}>
-          <FieldLabel htmlFor={`${id}-from`}>From</FieldLabel>
-          <Input
-            id={`${id}-from`}
-            type="date"
-            min={habit.startDate}
-            max={lastDate}
-            value={from}
-            onChange={(event) => {
-              setFrom(event.currentTarget.value);
-              onClear();
-            }}
-            aria-invalid={invalidFrom}
-            aria-describedby={invalidFrom ? `${id}-from-error` : undefined}
-          />
-          {invalidFrom ? (
-            <FieldError id={`${id}-from-error`}>
-              Choose a date in this habit’s tracking period.
-            </FieldError>
-          ) : null}
-        </Field>
-        <Field data-invalid={invalidTo}>
-          <FieldLabel htmlFor={`${id}-to`}>To</FieldLabel>
-          <Input
-            id={`${id}-to`}
-            type="date"
-            min={from || habit.startDate}
-            max={lastDate}
-            value={to}
-            onChange={(event) => {
-              setTo(event.currentTarget.value);
-              onClear();
-            }}
-            aria-invalid={invalidTo}
-            aria-describedby={invalidTo ? `${id}-to-error` : undefined}
-          />
-          {invalidTo ? (
-            <FieldError id={`${id}-to-error`}>
-              Choose an end date on or after the start and within the tracking period.
-            </FieldError>
-          ) : null}
-        </Field>
-      </FieldGroup>
-      <Button variant="outline" type="submit" className="self-start">
+    <form noValidate className="flex flex-wrap items-start gap-x-3 gap-y-4" onSubmit={load}>
+      <Field className="w-40" data-invalid={invalidFrom}>
+        <FieldLabel htmlFor={`${id}-from`}>From</FieldLabel>
+        <Input
+          id={`${id}-from`}
+          type="date"
+          min={habit.startDate}
+          max={lastDate}
+          value={from}
+          onChange={(event) => {
+            setFrom(event.currentTarget.value);
+            onClear();
+          }}
+          aria-invalid={invalidFrom}
+          aria-describedby={invalidFrom ? `${id}-from-error` : undefined}
+        />
+        {invalidFrom ? (
+          <FieldError id={`${id}-from-error`}>
+            Choose a date in this habit’s tracking period.
+          </FieldError>
+        ) : null}
+      </Field>
+      <Field className="w-40" data-invalid={invalidTo}>
+        <FieldLabel htmlFor={`${id}-to`}>To</FieldLabel>
+        <Input
+          id={`${id}-to`}
+          type="date"
+          min={from || habit.startDate}
+          max={lastDate}
+          value={to}
+          onChange={(event) => {
+            setTo(event.currentTarget.value);
+            onClear();
+          }}
+          aria-invalid={invalidTo}
+          aria-describedby={invalidTo ? `${id}-to-error` : undefined}
+        />
+        {invalidTo ? (
+          <FieldError id={`${id}-to-error`}>
+            Choose an end date on or after the start and within the tracking period.
+          </FieldError>
+        ) : null}
+      </Field>
+      {/* Sits level with the date inputs, below their captions. */}
+      <Button variant="outline" type="submit" className="mt-6">
         Load history
       </Button>
     </form>

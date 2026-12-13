@@ -5,8 +5,8 @@ import { HabitBoard } from "@/features/habits/habit-board";
 /** Route page for the protected habit tracker. */
 export function HabitsPage() {
   return (
-    <section className="flex flex-col gap-6">
-      <PageHeader title="Habits" />
+    <section className="flex flex-col gap-8">
+      <PageHeader title="Habits" eyebrow="Daily ledger" />
       <HabitBoard session={useVerifiedSession()} />
     </section>
   );

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { SavedHabitEntry } from "@repo/schemas/habit";
 import {
+  booleanState,
+  entryState,
   entryStatusLabel,
   formatHabitDate,
+  formatHabitDay,
   formatTarget,
   valueLabel,
 } from "@/features/habits/habit-display";
@@ -41,5 +44,22 @@ describe("shared habit display helpers", () => {
     expect(valueLabel({ ...quantityEntry, value: 5000, complete: true })).toBe(
       "5,000 / 5,000 · Complete",
     );
+  });
+
+  it("maps saved entries and status drafts onto stamp states", () => {
+    expect(entryState(undefined)).toBe("pending");
+    expect(entryState(booleanEntry)).toBe("incomplete");
+    expect(entryState({ ...booleanEntry, value: true, complete: true })).toBe("complete");
+    expect(entryState({ ...quantityEntry, value: 4100 })).toBe("incomplete");
+    expect(booleanState("")).toBe("pending");
+    expect(booleanState("true")).toBe("complete");
+    expect(booleanState("false")).toBe("incomplete");
+  });
+
+  it("labels a history day with its weekday", () => {
+    // Word order follows the runtime locale; the weekday proves the day was not shifted.
+    const label = formatHabitDay("2026-12-07");
+    expect(label).toMatch(/^Mon, /);
+    expect(label).toMatch(/\b7\b/);
   });
 });

@@ -37,7 +37,12 @@ describe("app routes", () => {
   it("renders the home view with app identity and links at /", async () => {
     renderAt("/");
 
-    expect(await screen.findByRole("heading", { name: "Addat" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Addat Home" })).toBeInTheDocument();
+    const main = within(screen.getByRole("main"));
+    expect(main.getByRole("link", { name: "Track habits" })).toHaveAttribute("href", "/habits");
+    expect(main.getByRole("link", { name: /^Habits / })).toHaveAttribute("href", "/habits");
+    expect(main.getByRole("link", { name: /^Planner / })).toHaveAttribute("href", "/planner");
+    expect(main.getByRole("link", { name: /^Tags / })).toHaveAttribute("href", "/tags");
     expect(await screen.findByRole("link", { name: /view service status/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /about this app/i })).toBeInTheDocument();
   });
@@ -54,7 +59,7 @@ describe("app routes", () => {
 
     expect(await screen.findByRole("heading", { name: /page not found/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: /back to home/i }));
-    await screen.findByRole("heading", { name: "Addat" });
+    await screen.findByRole("heading", { name: "Addat Home" });
   });
 
   it("renders the layout navigation on every route", async () => {
@@ -74,7 +79,7 @@ describe("app routes", () => {
   });
 
   it.each([
-    ["/", "Addat"],
+    ["/", "Addat Home"],
     ["/about", "About"],
   ])("accepts direct entry to %s", async (path, heading) => {
     renderAt(path);
