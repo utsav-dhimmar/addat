@@ -1,12 +1,5 @@
-import { z } from "@hono/zod-openapi";
 import { habitCompletion, nextCalendarDate, targetForDate } from "@repo/domain/habit-tracking";
-import {
-  habitDateSchema,
-  habitIdSchema,
-  habitNameSchema,
-  saveHabitEntrySchema,
-  targetRevisionSchema,
-} from "@repo/schemas/habit";
+import { habitDateSchema, saveHabitEntrySchema } from "@repo/schemas/habit";
 import type {
   ChangeHabit,
   CreateHabit,
@@ -16,47 +9,29 @@ import type {
   SaveHabitEntry,
 } from "@repo/schemas/habit";
 import {
-  firestoreDocumentSchema,
   firestoreOwnerKey,
+  listFirestoreCollection,
   readFirestoreDocuments,
   runFirestoreTransaction,
 } from "../firestore";
-import type { Firestore, FirestoreDocument, FirestoreWrite } from "../firestore";
+import type { Firestore, FirestoreDocument, FirestoreWrite } from "../firestore.types";
+import {
+  decodeHabitData,
+  entryQueryResultSchema,
+  habitDefinitionSchema,
+} from "./habit-storage.schemas";
+import type { HabitDefinition, HabitRepository, OwnerDate } from "./habit-repository.types";
 
-const habitBase = z.object({
-  id: habitIdSchema,
-  name: habitNameSchema,
-  startDate: habitDateSchema,
-  archivedDate: habitDateSchema.nullable(),
-});
-const definitionSchema = z.discriminatedUnion("type", [
-  habitBase.extend({ type: z.literal("boolean") }),
-  habitBase.extend({ type: z.literal("quantity"), targets: z.array(targetRevisionSchema).min(1) }),
-]);
-const pageSchema = z.object({
-  documents: z.array(firestoreDocumentSchema).optional(),
-  nextPageToken: z.string().optional(),
-});
-const queryResultSchema = z.array(z.object({ document: firestoreDocumentSchema.optional() }));
-
-type HabitDefinition = z.infer<typeof definitionSchema>;
-type OwnerDate = () => string;
-
+/** Expected habit failures that the HTTP layer translates to 404, 400 or 409. */
 export class HabitRepositoryError extends Error {
   constructor(readonly kind: "missing" | "invalidDate" | "invalidValue" | "archived") {
     super(kind);
   }
 }
 
-function documentData(document: FirestoreDocument): unknown {
-  const data = document.fields.data?.stringValue;
-  if (data === undefined) throw new Error("Missing Firestore habit data");
-  return JSON.parse(data);
-}
-
 function readDefinition(document: FirestoreDocument | undefined) {
   if (!document) throw new HabitRepositoryError("missing");
-  return definitionSchema.parse(documentData(document));
+  return habitDefinitionSchema.parse(decodeHabitData(document));
 }
 
 function writeDocument(name: string, data: object, create = false): FirestoreWrite {
@@ -118,22 +93,19 @@ function ensureEditable(habit: HabitDefinition, date: string, today: string) {
   }
 }
 
-export function createHabitRepository(db: Firestore, uid: string) {
+/**
+ * Opens the habit storage of a UID already verified by the owner guard.
+ * Paths encode the UID, so one repository can only reach that owner's documents.
+ */
+export function createHabitRepository(db: Firestore, uid: string): HabitRepository {
   const collection = `/habitTrackers/${firestoreOwnerKey(uid)}/habits`;
   const habitPath = (id: string) => `${db.documents}${collection}/${id}`;
   const entryPath = (id: string, date: string) => `${habitPath(id)}/entries/${date}`;
 
   return {
     async list(today: string) {
-      const habits: HabitDefinition[] = [];
-      let pageToken: string | undefined;
-      do {
-        const query = new URLSearchParams({ pageSize: "100" });
-        if (pageToken) query.set("pageToken", pageToken);
-        const page = pageSchema.parse(await db.request(`${collection}?${query}`));
-        habits.push(...(page.documents ?? []).map(readDefinition));
-        pageToken = page.nextPageToken;
-      } while (pageToken);
+      const definitions = await listFirestoreCollection(db, collection);
+      const habits = definitions.map(readDefinition);
       habits.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
       const active = habits.filter((habit) => !habit.archivedDate);
       const entries = active.length
@@ -144,7 +116,9 @@ export function createHabitRepository(db: Firestore, uid: string) {
         : new Map<string, FirestoreDocument>();
       const todayEntries = active.flatMap((habit) => {
         const entry = entries.get(entryPath(habit.id, today));
-        return entry ? [score(habit, today, saveHabitEntrySchema.parse(documentData(entry)))] : [];
+        return entry
+          ? [score(habit, today, saveHabitEntrySchema.parse(decodeHabitData(entry)))]
+          : [];
       });
       return { habits: habits.map((habit) => summarize(habit, today)), todayEntries };
     },
@@ -185,7 +159,7 @@ export function createHabitRepository(db: Firestore, uid: string) {
       const definition = habitPath(id);
       const docs = await readFirestoreDocuments(db, [definition]);
       const habit = readDefinition(docs.get(definition));
-      const rows = queryResultSchema.parse(
+      const rows = entryQueryResultSchema.parse(
         await db.request(`${collection}/${id}:runQuery`, {
           structuredQuery: {
             from: [{ collectionId: "entries" }],
@@ -198,7 +172,7 @@ export function createHabitRepository(db: Firestore, uid: string) {
       return rows.flatMap(({ document }) => {
         if (!document) return [];
         const date = habitDateSchema.parse(document.name.split("/").at(-1));
-        return [score(habit, date, saveHabitEntrySchema.parse(documentData(document)))];
+        return [score(habit, date, saveHabitEntrySchema.parse(decodeHabitData(document)))];
       });
     },
     async clear(id: string, date: string, today: OwnerDate) {
@@ -236,5 +210,3 @@ export function createHabitRepository(db: Firestore, uid: string) {
     },
   };
 }
-
-export type HabitRepository = ReturnType<typeof createHabitRepository>;

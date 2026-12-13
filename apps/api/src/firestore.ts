@@ -1,10 +1,21 @@
 import { importPKCS8, SignJWT } from "jose";
-import { z } from "@hono/zod-openapi";
+import {
+  batchGetResponseSchema,
+  firestoreErrorSchema,
+  firestorePageSchema,
+  oauthTokenSchema,
+  transactionSchema,
+} from "./firestore.schemas";
+import type {
+  Firestore,
+  FirestoreDocument,
+  FirestorePage,
+  FirestoreWrite,
+} from "./firestore.types";
 import type { WorkerEnv } from "./worker-env";
 
 const tokenUrl = "https://oauth2.googleapis.com/token";
-const tokenSchema = z.object({ access_token: z.string().min(1) });
-const errorSchema = z.object({ error: z.object({ status: z.string() }) });
+const pageSize = "100";
 
 /** A provider or configuration failure with a status safe to classify. */
 export class FirestoreError extends Error {
@@ -13,7 +24,10 @@ export class FirestoreError extends Error {
   }
 }
 
-/** Authenticates the Worker to Firestore. */
+/**
+ * Connects to Firestore as the service account in `env`.
+ * @throws {FirestoreError} `CONFIGURATION` when the project or credentials are missing or malformed, `TOKEN` when the token endpoint rejects the assertion.
+ */
 export async function connectFirestore(env: WorkerEnv["Bindings"]): Promise<Firestore> {
   const project = env?.FIREBASE_PROJECT_ID;
   if (!project || !/^[a-z][a-z0-9-]+$/.test(project)) {
@@ -41,7 +55,7 @@ export async function connectFirestore(env: WorkerEnv["Bindings"]): Promise<Fire
     signal: AbortSignal.timeout(8000),
   });
   if (!tokenResponse.ok) throw new FirestoreError("TOKEN");
-  const token = tokenSchema.parse(await tokenResponse.json()).access_token;
+  const token = oauthTokenSchema.parse(await tokenResponse.json()).access_token;
 
   const documents = `projects/${project}/databases/(default)/documents`;
   async function request(path: string, body?: object) {
@@ -52,7 +66,7 @@ export async function connectFirestore(env: WorkerEnv["Bindings"]): Promise<Fire
     });
     const data: unknown = await response.json();
     if (!response.ok) {
-      const failure = errorSchema.safeParse(data);
+      const failure = firestoreErrorSchema.safeParse(data);
       throw new FirestoreError(failure.success ? failure.data.error.status : "UNAVAILABLE");
     }
     return data;
@@ -60,28 +74,7 @@ export async function connectFirestore(env: WorkerEnv["Bindings"]): Promise<Fire
   return { documents, request };
 }
 
-/** Authenticated REST transport; operation-specific decoders validate the returned JSON. */
-export interface Firestore {
-  documents: string;
-  request(path: string, body?: object): Promise<unknown>;
-}
-
-export type FirestoreDocument = z.infer<typeof firestoreDocumentSchema>;
-export type FirestoreWrite =
-  | {
-      update: { name: string; fields: Record<string, { stringValue: string }> };
-      currentDocument?: { exists: false };
-    }
-  | { delete: string };
-
-export const firestoreDocumentSchema = z.object({
-  name: z.string(),
-  fields: z.record(z.string(), z.object({ stringValue: z.string() })),
-});
-const readSchema = z.array(
-  z.union([z.object({ found: firestoreDocumentSchema }), z.object({ missing: z.string() })]),
-);
-
+/** Encodes a UID as the URL-safe document key that scopes all owner data. */
 export function firestoreOwnerKey(uid: string) {
   return btoa(String.fromCharCode(...new TextEncoder().encode(uid)))
     .replaceAll("/", "_")
@@ -89,14 +82,58 @@ export function firestoreOwnerKey(uid: string) {
     .replace(/=+$/, "");
 }
 
+/**
+ * Reads every document in a collection by following the provider's page tokens.
+ *
+ * Pages of 100 documents are requested so large collections are paged by
+ * Firestore instead of truncated. Tokens are treated as opaque and URL-encoded.
+ * A page without `nextPageToken` ends the listing and a page without
+ * `documents` is empty. Only the storage envelope is validated here; callers
+ * decode their own documents.
+ *
+ * @param collection Path relative to the database's `documents` root.
+ * @returns Every listed document in provider order.
+ * @throws If any page is outside the Firestore page format. Nothing is returned for a listing that fails partway.
+ */
+export async function listFirestoreCollection(
+  db: Firestore,
+  collection: string,
+): Promise<FirestoreDocument[]> {
+  const documents: FirestoreDocument[] = [];
+  let pageToken: string | undefined;
+  do {
+    const query = new URLSearchParams({ pageSize });
+    if (pageToken) query.set("pageToken", pageToken);
+    const page: FirestorePage = firestorePageSchema.parse(
+      await db.request(`${collection}?${query}`),
+    );
+    documents.push(...(page.documents ?? []));
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return documents;
+}
+
+/**
+ * Reads documents by name, optionally inside a transaction, and returns only the ones that exist keyed by name.
+ * @throws If the response is outside the `:batchGet` format. Missing documents are not an error.
+ */
 export async function readFirestoreDocuments(db: Firestore, names: string[], transaction?: string) {
-  const rows = readSchema.parse(
+  const rows = batchGetResponseSchema.parse(
     await db.request(":batchGet", { documents: names, ...(transaction ? { transaction } : {}) }),
   );
   return new Map(rows.flatMap((row) => ("found" in row ? [[row.found.name, row.found]] : [])));
 }
 
-/** Runs replay-safe document reads and writes with bounded retries for transaction conflicts. */
+/**
+ * Runs replay-safe document reads and writes with bounded retries for transaction conflicts.
+ *
+ * `get` reads inside the transaction. Writes pushed by `run` commit together only
+ * when it returns; otherwise the transaction rolls back. A conflict retries the
+ * whole `run` up to three times, so `run` must be free of side effects apart
+ * from its pushes.
+ *
+ * @throws The first non-retryable error from `run` or storage, or a conflict that remained after three retries.
+ */
 export async function runFirestoreTransaction<T>(
   db: Firestore,
   run: (
@@ -105,9 +142,7 @@ export async function runFirestoreTransaction<T>(
   ) => Promise<T>,
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
-    const started = z
-      .object({ transaction: z.string() })
-      .parse(await db.request(":beginTransaction", {}));
+    const started = transactionSchema.parse(await db.request(":beginTransaction", {}));
     const { transaction } = started;
     const writes: FirestoreWrite[] = [];
     try {

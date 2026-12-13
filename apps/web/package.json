@@ -5,13 +5,22 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "prebuild": "tsr generate",
+    "generate:routes": "tsr generate",
+    "check:routes": "tsr generate && vitest run --config vitest.routes.config.ts",
     "preview": "vite preview",
     "lint": "oxlint --react-plugin .",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "pretypecheck": "tsr generate",
+    "typecheck": "tsc --noEmit",
+    "pretest": "tsr generate",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/rozha-one": "^5.3.1",
     "@hookform/resolvers": "^7.0.10",
+    "@repo/domain": "workspace:*",
     "@repo/schemas": "workspace:*",
     "@repo/ui": "workspace:*",
     "@tanstack/react-query": "^5.108.4",
@@ -25,6 +34,8 @@
   "devDependencies": {
     "@repo/config": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/router-cli": "1.168.2",
+    "@tanstack/router-plugin": "1.170.0",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.20.7",

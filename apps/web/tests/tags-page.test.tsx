@@ -1,27 +1,24 @@
-import { QueryClient } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  AuthAccessError,
-  observeAuth,
-  signOutOfGoogle,
-  verifySession,
-} from "../src/auth/auth-client";
-import type { AuthUser } from "../src/auth/auth-client";
-import { createAppRouter } from "../src/router";
-import { renderWithQuery } from "./render-with-query";
+import { signOutOfGoogle } from "@/features/auth/auth-client";
+import { AuthAccessError, verifySession } from "@/features/auth/session-query";
+import { allowOwner, authObserver, owner } from "./auth-harness";
+import { createTestRouter, renderWithQuery, testQueryClient } from "./test-utils";
 
-vi.mock("../src/auth/auth-client", async (original) => ({
-  ...(await original<typeof import("../src/auth/auth-client")>()),
+vi.mock("@/features/auth/auth-client", async (original) => ({
+  ...(await original<typeof import("@/features/auth/auth-client")>()),
   observeAuth: vi.fn(),
   signOutOfGoogle: vi.fn(),
+}));
+
+vi.mock("@/features/auth/session-query", async (original) => ({
+  ...(await original<typeof import("@/features/auth/session-query")>()),
   verifySession: vi.fn(),
 }));
 
-const owner = { uid: "owner", getIdToken: async () => "token" };
 const sample = { id: "550e8400-e29b-41d4-a716-446655440000", name: "work", color: "#123456" };
-let observe: ((user: AuthUser | null) => void) | undefined;
+let auth: ReturnType<typeof authObserver>;
 const fetchTags = vi.fn<typeof fetch>();
 
 function pendingResponse() {
@@ -34,12 +31,8 @@ function pendingResponse() {
 }
 
 beforeEach(() => {
-  observe = undefined;
-  vi.mocked(observeAuth).mockImplementation((listener) => {
-    observe = listener;
-    return () => undefined;
-  });
-  vi.mocked(verifySession).mockResolvedValue({ uid: owner.uid });
+  auth = authObserver();
+  allowOwner();
   fetchTags.mockReset();
   vi.stubGlobal("fetch", fetchTags);
 });
@@ -51,22 +44,80 @@ afterEach(() => {
 });
 
 async function openTags() {
-  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/tags"] }));
-  const client = new QueryClient();
+  const router = createTestRouter("/tags");
+  const client = testQueryClient();
   await router.load();
   renderWithQuery(<RouterProvider router={router} />, client);
-  await screen.findByRole("heading", { name: "Tags" });
+  await screen.findByText(/checking your session/i);
   return client;
 }
 
 describe("Tags view", () => {
+  it.each(["read", "save", "delete"])(
+    "ends access on a rejected %s and forgets drafts",
+    async (operation) => {
+      fetchTags
+        .mockResolvedValueOnce(Response.json([sample]))
+        .mockResolvedValueOnce(new Response(null, { status: operation === "save" ? 401 : 403 }))
+        .mockResolvedValueOnce(Response.json([sample]));
+      const client = await openTags();
+      act(() => auth.emit(owner));
+      fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Draft" } });
+      if (operation === "read")
+        await act(async () =>
+          client.refetchQueries({ predicate: (q) => q.queryKey.includes("tags") }),
+        );
+      else if (operation === "save")
+        fireEvent.click(screen.getByRole("button", { name: "Add tag" }));
+      else {
+        fireEvent.click(screen.getByRole("button", { name: "Delete work" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Delete tag" }));
+      }
+      await screen.findByRole("button", {
+        name: operation === "save" ? "Sign in with Google" : "Sign out",
+      });
+      await screen.findByText(operation === "save" ? /session expired/i : /does not have access/i);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.queryByText("#123456")).toBeNull();
+      expect(client.getQueriesData({ queryKey: ["planner-session", owner.uid] })).toEqual([]);
+      act(() => auth.emit(owner));
+      expect(await screen.findByLabelText("Name")).toHaveValue("");
+    },
+  );
+  it.each([204, 403])(
+    "purges pending deletion before failed sign-out and ignores late %i",
+    async (status) => {
+      const pending = pendingResponse();
+      fetchTags
+        .mockResolvedValueOnce(Response.json([sample]))
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(Response.json([sample]));
+      const client = await openTags();
+      act(() => auth.emit(owner));
+      fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Draft" } });
+      fireEvent.click(screen.getByRole("button", { name: "Delete work" }));
+      const logout = screen.getByText("Sign out");
+      fireEvent.click(await screen.findByRole("button", { name: "Delete tag" }));
+      await waitFor(() => expect(fetchTags).toHaveBeenCalledTimes(2));
+      vi.mocked(signOutOfGoogle).mockRejectedValueOnce(new Error("offline"));
+      fireEvent.click(logout);
+      expect(client.getMutationCache().getAll()).toHaveLength(0);
+      expect(client.getQueriesData({ queryKey: ["planner-session", owner.uid] })).toEqual([]);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      await screen.findByText(/could not sign out/i);
+      act(() => auth.emit(owner));
+      expect(await screen.findByLabelText("Name")).toHaveValue("");
+      await act(async () => pending.resolve(new Response(null, { status })));
+      expect(screen.getByText("#123456")).toBeInTheDocument();
+    },
+  );
   it("loads only after owner verification and removes tag queries when signed out", async () => {
     fetchTags.mockResolvedValueOnce(Response.json([sample]));
     const client = await openTags();
-    act(() => observe?.(null));
+    act(() => auth.emit(null));
     expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
     expect(fetchTags).not.toHaveBeenCalled();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     expect(await screen.findByText("#123456")).toBeInTheDocument();
     vi.mocked(signOutOfGoogle).mockResolvedValueOnce(undefined);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
@@ -78,7 +129,7 @@ describe("Tags view", () => {
   it("denies other users before making a tag request", async () => {
     vi.mocked(verifySession).mockRejectedValueOnce(new AuthAccessError(403));
     await openTags();
-    act(() => observe?.({ ...owner, uid: "other" }));
+    act(() => auth.emit({ ...owner, uid: "other" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("does not have access");
     expect(fetchTags).not.toHaveBeenCalled();
   });
@@ -87,9 +138,9 @@ describe("Tags view", () => {
     const pending = pendingResponse();
     fetchTags.mockReturnValueOnce(pending.promise);
     const client = await openTags();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     await waitFor(() => expect(fetchTags).toHaveBeenCalledOnce());
-    act(() => observe?.(null));
+    act(() => auth.emit(null));
     await screen.findByRole("button", { name: "Sign in with Google" });
     await act(async () => pending.resolve(Response.json([sample])));
     expect(fetchTags.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
@@ -100,7 +151,7 @@ describe("Tags view", () => {
   it("shows both field errors and preserves a draft through conflict and service failure", async () => {
     fetchTags.mockResolvedValueOnce(Response.json([sample]));
     await openTags();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     const add = await screen.findByRole("button", { name: "Add tag" });
     const name = screen.getByLabelText("Name");
     const color = screen.getByLabelText("Hex color");
@@ -159,7 +210,7 @@ describe("Tags view", () => {
     fetchTags.mockResolvedValueOnce(new Response(null, { status: 503 }));
     fetchTags.mockResolvedValueOnce(Response.json([sample]));
     await openTags();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit work" }));
     const form = within(screen.getByRole("region", { name: "Edit work" }));

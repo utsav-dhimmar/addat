@@ -1,0 +1,178 @@
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { RouterProvider } from "@tanstack/react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { observeAuth, signInWithGoogle, signOutOfGoogle } from "@/features/auth/auth-client";
+import { AuthAccessError, verifySession } from "@/features/auth/session-query";
+import { authObserver, owner } from "./auth-harness";
+import { createTestRouter, renderWithQuery, testQueryClient } from "./test-utils";
+
+vi.mock("@/features/auth/auth-client", async (original) => ({
+  ...(await original<typeof import("@/features/auth/auth-client")>()),
+  observeAuth: vi.fn(),
+  signInWithGoogle: vi.fn(),
+  signOutOfGoogle: vi.fn(),
+}));
+
+vi.mock("@/features/auth/session-query", async (original) => ({
+  ...(await original<typeof import("@/features/auth/session-query")>()),
+  verifySession: vi.fn(),
+}));
+
+let auth: ReturnType<typeof authObserver>;
+const fetchMock = vi.fn<typeof fetch>();
+
+async function open(path: string) {
+  const router = createTestRouter(path);
+  const client = testQueryClient();
+  await router.load();
+  renderWithQuery(<RouterProvider router={router} />, client);
+  return { client, router };
+}
+
+beforeEach(() => {
+  auth = authObserver();
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+describe("protected layout gate", () => {
+  it.each(["/about", "/unknown"])(
+    "clears private state on exit to %s and rechecks on Back",
+    async (path) => {
+      vi.mocked(verifySession).mockResolvedValue({ uid: owner.uid });
+      const { client, router } = await open("/planner");
+      act(() => auth.emit(owner));
+      await screen.findByText("Signed in as owner");
+      await act(async () => router.history.push(path));
+      await screen.findByRole("heading", { name: /about|page not found/i });
+      expect(client.getQueriesData({ queryKey: ["planner-session", owner.uid] })).toEqual([]);
+      expect(signOutOfGoogle).not.toHaveBeenCalled();
+      await act(async () => router.history.back());
+      await screen.findByText(/checking your session/i);
+      act(() => auth.emit(owner));
+      await screen.findByText("Signed in as owner");
+      expect(verifySession).toHaveBeenCalledTimes(2);
+    },
+  );
+  it("ignores obsolete verification after a replacement", async () => {
+    let rejectOld: ((error: Error) => void) | undefined;
+    vi.mocked(verifySession)
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          rejectOld = reject;
+        }),
+      )
+      .mockResolvedValue({ uid: "new" });
+    await open("/planner");
+    act(() => auth.emit(owner));
+    await waitFor(() => expect(verifySession).toHaveBeenCalledOnce());
+    act(() => auth.emit({ ...owner, uid: "new" }));
+    await screen.findByText("Signed in as new");
+    await act(async () => rejectOld?.(new AuthAccessError(403)));
+    expect(screen.getByText("Signed in as new")).toBeInTheDocument();
+  });
+  it("shows a loading state until the API verifies the restored user", async () => {
+    let resolveSession: ((value: { uid: string }) => void) | undefined;
+    vi.mocked(verifySession).mockReturnValue(
+      new Promise((resolve) => {
+        resolveSession = resolve;
+      }),
+    );
+    await open("/planner");
+    expect(screen.getByText(/checking your session/i)).toBeInTheDocument();
+    act(() => auth.emit(owner));
+    await waitFor(() => expect(verifySession).toHaveBeenCalledOnce());
+    resolveSession?.({ uid: "owner" });
+    expect(
+      await screen.findByText("Weekly and yearly planning are coming soon."),
+    ).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rechecks a same-account popup when Firebase sends no new notification", async () => {
+    vi.mocked(verifySession)
+      .mockRejectedValueOnce(new AuthAccessError(401))
+      .mockResolvedValueOnce({ uid: owner.uid });
+    vi.mocked(signInWithGoogle).mockResolvedValueOnce(owner);
+    await open("/planner");
+    act(() => auth.emit(owner));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with Google" }));
+    await screen.findByText("Signed in as owner");
+    expect(verifySession).toHaveBeenCalledTimes(2);
+  });
+  it("offers sign-in anonymously and reports a popup failure", async () => {
+    vi.mocked(signInWithGoogle).mockRejectedValue(new Error("popup closed"));
+    await open("/planner");
+    act(() => auth.emit(null));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with Google" }));
+    expect(await screen.findByText(/Sign-in was cancelled/)).toBeInTheDocument();
+    expect(signInWithGoogle).toHaveBeenCalledOnce();
+  });
+
+  it("shows denial for a disallowed account and signs out", async () => {
+    vi.mocked(verifySession).mockRejectedValue(new AuthAccessError(403));
+    vi.mocked(signOutOfGoogle).mockResolvedValue();
+    await open("/planner");
+    act(() => auth.emit(owner));
+    expect(await screen.findByText(/does not have access/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(signOutOfGoogle).toHaveBeenCalledOnce());
+  });
+
+  it("connects a 401 and a service failure to sign-in states", async () => {
+    vi.mocked(verifySession)
+      .mockRejectedValueOnce(new AuthAccessError(401))
+      .mockRejectedValueOnce(new Error("offline"));
+    await open("/planner");
+    act(() => auth.emit(owner));
+    expect(await screen.findByText(/session expired/i)).toBeInTheDocument();
+    act(() => auth.emit(owner));
+    expect(await screen.findByText(/could not verify your session/i)).toBeInTheDocument();
+  });
+
+  it("keeps one verification while moving between protected siblings", async () => {
+    vi.mocked(verifySession).mockResolvedValue({ uid: "owner", email: "owner@example.com" });
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({
+          today: "2026-12-07",
+          timeZone: "Asia/Kolkata",
+          habits: [],
+          todayEntries: [],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json([]));
+    const { router } = await open("/habits");
+    act(() => auth.emit(owner));
+    expect(await screen.findByRole("heading", { name: "Habits" })).toBeInTheDocument();
+    expect(verifySession).toHaveBeenCalledOnce();
+
+    await act(async () => router.navigate({ to: "/tags" }));
+    expect(await screen.findByRole("heading", { name: "Tags" })).toBeInTheDocument();
+    await act(async () => router.navigate({ to: "/planner" }));
+    expect(await screen.findByText("Signed in as owner@example.com")).toBeInTheDocument();
+    expect(verifySession).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not request private data on direct entry or link focus before verification", async () => {
+    await open("/habits");
+    expect(screen.getByText(/checking your session/i)).toBeInTheDocument();
+    fireEvent.pointerEnter(screen.getByRole("link", { name: /^tags$/i }));
+    fireEvent.focus(screen.getByRole("link", { name: /^tags$/i }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(verifySession).not.toHaveBeenCalled();
+  });
+
+  it("does not observe Firebase on public routes", async () => {
+    await open("/about");
+    expect(await screen.findByRole("heading", { name: "About" })).toBeInTheDocument();
+    expect(vi.mocked(observeAuth)).not.toHaveBeenCalled();
+  });
+});

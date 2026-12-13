@@ -1,0 +1,8 @@
+{
+  // Vite serves the SPA locally. Keep Worker settings aligned with wrangler.jsonc.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "addat",
+  "main": "apps/api/src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "vars": { "APP_ENV": "production", "API_DOCS_ENABLED": "false" },
+}

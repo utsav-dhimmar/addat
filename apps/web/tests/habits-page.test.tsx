@@ -1,28 +1,24 @@
-import { QueryClient } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHabitRepository } from "../../api/src/habits/habit-repository";
 import { createHabitRoutes } from "../../api/src/habits/habit-routes";
 import { memoryFirestore } from "../../api/tests/memory-firestore";
-import {
-  AuthAccessError,
-  observeAuth,
-  signOutOfGoogle,
-  verifySession,
-} from "../src/auth/auth-client";
-import type { AuthUser } from "../src/auth/auth-client";
-import { createAppRouter } from "../src/router";
-import { renderWithQuery } from "./render-with-query";
+import { AuthAccessError, verifySession } from "@/features/auth/session-query";
+import { allowOwner, authObserver, owner } from "./auth-harness";
+import { createTestRouter, renderWithQuery, testQueryClient } from "./test-utils";
 
-vi.mock("../src/auth/auth-client", async (original) => ({
-  ...(await original<typeof import("../src/auth/auth-client")>()),
+vi.mock("@/features/auth/auth-client", async (original) => ({
+  ...(await original<typeof import("@/features/auth/auth-client")>()),
   observeAuth: vi.fn(),
   signOutOfGoogle: vi.fn(),
+}));
+
+vi.mock("@/features/auth/session-query", async (original) => ({
+  ...(await original<typeof import("@/features/auth/session-query")>()),
   verifySession: vi.fn(),
 }));
 
-const owner = { uid: "owner", getIdToken: async () => "token" };
 const id = "550e8400-e29b-41d4-a716-446655440000";
 const today = "2026-12-07";
 const walk = {
@@ -35,16 +31,12 @@ const walk = {
   pendingTarget: null,
 };
 const list = { today, timeZone: "Asia/Kolkata", habits: [walk], todayEntries: [] };
-let observe: ((user: AuthUser | null) => void) | undefined;
+let auth: ReturnType<typeof authObserver>;
 const fetchHabits = vi.fn<typeof fetch>();
 
 beforeEach(() => {
-  vi.mocked(observeAuth).mockImplementation((listener) => {
-    observe = listener;
-    return () => undefined;
-  });
-  vi.mocked(verifySession).mockResolvedValue({ uid: owner.uid });
-  vi.mocked(signOutOfGoogle).mockResolvedValue(undefined);
+  auth = authObserver();
+  allowOwner();
   vi.stubGlobal("fetch", fetchHabits);
 });
 
@@ -52,15 +44,14 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
-  observe = undefined;
 });
 
 async function openHabits() {
-  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/habits"] }));
-  const client = new QueryClient();
+  const router = createTestRouter("/habits");
+  const client = testQueryClient();
   await router.load();
   const rendered = renderWithQuery(<RouterProvider router={router} />, client);
-  await screen.findByRole("heading", { name: "Habits" });
+  await screen.findByText(/checking your session/i);
   return { client, ...rendered };
 }
 
@@ -83,11 +74,38 @@ function memoryApi() {
   return { repo: createHabitRepository(db, owner.uid), data };
 }
 
+async function loadWalkHistory() {
+  const history = within(await screen.findByRole("region", { name: "Habit history" }));
+  fireEvent.click(history.getByRole("button", { name: "Load history" }));
+  return history.findByLabelText("Value for Walk");
+}
+
 describe("Habits view", () => {
+  it("drops a history correction when access expires", async () => {
+    fetchHabits
+      .mockResolvedValueOnce(Response.json(list))
+      .mockResolvedValueOnce(Response.json({ entries: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json(list))
+      .mockResolvedValueOnce(Response.json({ entries: [] }));
+    await openHabits();
+    act(() => auth.emit(owner));
+
+    fireEvent.change(await loadWalkHistory(), { target: { value: "43" } });
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Habit history" })).getByRole("button", {
+        name: "Save",
+      }),
+    );
+    await screen.findByText(/session expired/i);
+    expect(screen.queryByRole("region", { name: "Habit history" })).toBeNull();
+    act(() => auth.emit(owner));
+    expect(await loadWalkHistory()).toHaveValue(null);
+  });
   it("creates, logs, and reloads both habit types through the API and repository", async () => {
     const { data } = memoryApi();
     const page = await openHabits();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     const name = await screen.findByLabelText("Name");
     fireEvent.change(name, { target: { value: "Read" } });
     fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
@@ -120,7 +138,7 @@ describe("Habits view", () => {
 
     page.unmount();
     await openHabits();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     const readAfterReload = within(await screen.findByRole("region", { name: "Read" }));
     const walkAfterReload = within(await screen.findByRole("region", { name: "Walk 5,000 steps" }));
     expect(readAfterReload.getByLabelText("Status for Read")).toHaveValue("true");
@@ -135,7 +153,7 @@ describe("Habits view", () => {
     const habit = await repo.create({ name: "Walk", type: "quantity", target: 5000 }, () => prior);
     await repo.save(habit.id, prior, { value: 4500 }, () => prior);
     const page = await openHabits();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     const history = within(await screen.findByRole("region", { name: "Habit history" }));
     fireEvent.change(history.getByLabelText("New target"), { target: { value: "4000" } });
     fireEvent.click(history.getByRole("button", { name: "Change target" }));
@@ -161,7 +179,7 @@ describe("Habits view", () => {
 
     page.unmount();
     await openHabits();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     const reopened = within(await screen.findByRole("region", { name: "Habit history" }));
     expect(reopened.getByRole("option", { name: "Walk (archived)" })).toBeInTheDocument();
     fireEvent.change(reopened.getByLabelText("From"), { target: { value: prior } });
@@ -188,7 +206,7 @@ describe("Habits view", () => {
     );
     fetchHabits.mockImplementation(async () => Response.json({ entries: [] }));
     await openHabits();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     const history = within(await screen.findByRole("region", { name: "Habit history" }));
     fireEvent.click(history.getByRole("button", { name: "Load history" }));
     await waitFor(() => expect(fetchHabits).toHaveBeenCalledTimes(2));
@@ -222,10 +240,10 @@ describe("Habits view", () => {
 
   it("checks the signed-out and denied states before requesting habit data", async () => {
     await openHabits();
-    act(() => observe?.(null));
+    act(() => auth.emit(null));
     expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
     vi.mocked(verifySession).mockRejectedValueOnce(new AuthAccessError(403));
-    act(() => observe?.({ ...owner, uid: "other" }));
+    act(() => auth.emit({ ...owner, uid: "other" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("does not have access");
     expect(fetchHabits).not.toHaveBeenCalled();
   });
@@ -237,10 +255,10 @@ describe("Habits view", () => {
     });
     fetchHabits.mockReturnValueOnce(pending);
     const { client } = await openHabits();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     await waitFor(() => expect(fetchHabits).toHaveBeenCalledOnce());
     vi.mocked(verifySession).mockRejectedValueOnce(new AuthAccessError(403));
-    act(() => observe?.({ ...owner, uid: "other" }));
+    act(() => auth.emit({ ...owner, uid: "other" }));
     await screen.findByRole("alert");
     await act(async () => respond?.(Response.json(list)));
     expect(fetchHabits.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
@@ -259,7 +277,7 @@ describe("Habits view", () => {
     };
     fetchHabits.mockResolvedValueOnce(Response.json(list));
     const { client } = await openHabits();
-    act(() => observe?.(owner));
+    act(() => auth.emit(owner));
     expect(await screen.findByText("Asia/Kolkata")).toBeInTheDocument();
     const row = within(screen.getByRole("region", { name: "Walk" }));
     const value = row.getByLabelText("Value for Walk");

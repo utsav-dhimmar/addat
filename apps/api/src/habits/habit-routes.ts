@@ -14,7 +14,7 @@ import {
   saveEntryOperation,
 } from "./habit-operations";
 import { createHabitRepository, HabitRepositoryError } from "./habit-repository";
-import type { HabitRepository } from "./habit-repository";
+import type { HabitRepository } from "./habit-repository.types";
 import { requireHabitCalendar } from "./require-habit-calendar";
 
 type OpenHabitRepository = (env: WorkerEnv["Bindings"], uid: string) => Promise<HabitRepository>;

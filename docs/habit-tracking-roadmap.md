@@ -2,11 +2,11 @@
 
 ## Implementation status
 
-Recorded on 2026-12-06. Custom Tags is complete and habit tracking is the next product priority. OpenSpec had no active changes or habit-tracking spec at the time of this handoff. Check `openspec list --json` and the source before starting work. Approved OpenSpec artifacts govern implementation.
+Recorded on 2026-12-06, updated 2026-12-12. Custom Tags and the daily habit tracker are complete; streaks and the yearly heatmap remain the next product priority. Check `openspec list --json` and the source before starting work. Approved OpenSpec artifacts govern implementation. The archived [`refactor-web-architecture-and-navigation`](../openspec/changes/archive/2026-12-12-refactor-web-architecture-and-navigation/proposal.md) change reorganized the web app without adding product features.
 
 - **Custom Tags.** The owner can list, create, rename, recolor, and delete tags at `/tags`. The catalog seeds five starter tags once per owner. See the [Custom Tags spec](../openspec/specs/custom-tags/spec.md) and the archived [implementation](../openspec/changes/archive/2026-12-04-add-custom-tags/proposal.md) and [refactor](../openspec/changes/archive/2026-12-04-refactor-custom-tags/proposal.md).
-- **Reusable foundations.** Use the existing [owner guard](../apps/api/src/auth/require-owner.ts), [Firestore REST adapter](../apps/api/src/firestore.ts), [generated OpenAPI setup](../apps/api/src/index.ts), and [session-scoped TanStack Query pattern](../apps/web/src/tags/use-tag-catalog.ts). Keep shared validation in `packages/schemas` and pure calendar and streak logic in `packages/domain`. [Firestore rules](../firestore.rules) deny direct client access.
-- **Work ahead.** The [Planner page](../apps/web/src/pages/planner-page.tsx) is a signed-in placeholder. Habit definitions, daily entries, streaks, and yearly heatmaps are still pending.
+- **Reusable foundations.** Use the existing [owner guard](../apps/api/src/auth/require-owner.ts), [Firestore REST adapter](../apps/api/src/firestore.ts), [generated OpenAPI setup](../apps/api/src/index.ts), and [session-scoped TanStack Query pattern](../apps/web/src/features/tags/tag-queries.ts). Keep shared validation in `packages/schemas` and pure calendar and streak logic in `packages/domain`. See the [web contributor guide](web-contributor-guide.md) for transport and cache ownership. [Firestore rules](../firestore.rules) deny direct client access.
+- **Work ahead.** The [Planner page](../apps/web/src/features/planner/planner-page.tsx) is a signed-in placeholder. [Daily habit tracking](../openspec/specs/daily-habit-tracking/spec.md) has shipped (creation, boolean and quantity entries, corrections, date-range history and archiving). Streaks and the yearly heatmap are still pending.
 
 ## Build sequence
 

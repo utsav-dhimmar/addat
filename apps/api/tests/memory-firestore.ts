@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
-import { FirestoreError, firestoreDocumentSchema } from "../src/firestore";
-import type { Firestore, FirestoreDocument } from "../src/firestore";
+import { FirestoreError } from "../src/firestore";
+import type { Firestore, FirestoreDocument } from "../src/firestore.types";
+import { firestoreDocumentSchema } from "../src/firestore.schemas";
 
 const writesSchema = z.object({
   writes: z.array(
@@ -81,7 +82,7 @@ export function memoryFirestore() {
           .map((name) => ({ document: data.get(name) }));
       }
       const collection = path.split("?")[0];
-      if (collection?.endsWith("/habits")) {
+      if (collection?.endsWith("/habits") || collection?.endsWith("/tags")) {
         const prefix = documents + collection + "/";
         return {
           documents: [...data.values()].filter(
@@ -89,7 +90,10 @@ export function memoryFirestore() {
           ),
         };
       }
-      throw new Error("Unexpected Firestore request: " + path);
+      // Plain document GETs back the stored document or the provider's missing error.
+      const found = data.get(documents + path);
+      if (found) return found;
+      throw new FirestoreError("NOT_FOUND");
     },
   };
   return {

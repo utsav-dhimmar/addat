@@ -34,15 +34,20 @@ The collection creates, renames, and removes a temporary tag.
   `@repo/config` (shared tsconfigs)
 - **Tooling:** oxlint + oxfmt, Vitest, GitHub Actions CI
 
+Contributor conventions for web state ownership, the single HTTP transport and
+a real habit read/write walkthrough live in
+[docs/web-contributor-guide.md](docs/web-contributor-guide.md).
+
 ## Quick start
 
 Requires Node.js 22+ and pnpm 10+ (Corepack: `corepack enable`).
 
 ```bash
 pnpm install          # install all workspace dependencies
-pnpm dev              # run both dev servers:
+pnpm dev              # open the Vite origin below, no SPA build required
                       #   web → http://localhost:5173 (SPA, HMR)
-                      #   api → http://localhost:8787 (worker; /api is proxied from 5173)
+                      #   api → http://localhost:8787 (Worker only, via wrangler.dev.jsonc)
+                      #   Vite proxies /api/*, /docs and /openapi.yaml to the Worker
 pnpm test             # run all Vitest suites
 pnpm typecheck        # strict tsc --noEmit across all workspaces
 pnpm lint             # oxlint across all workspaces

@@ -11,7 +11,7 @@ import {
   updateTagOperation,
 } from "./tag-operations";
 import { createTagRepository, TagRepositoryError } from "./tag-repository";
-import type { TagRepository } from "./tag-repository";
+import type { TagRepository } from "./tag-repository.types";
 
 type OpenTagRepository = (env: WorkerEnv["Bindings"], uid: string) => Promise<TagRepository>;
 

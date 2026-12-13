@@ -1,0 +1,269 @@
+import { habitNameSchema, habitTargetSchema, quantityValueSchema } from "@repo/schemas/habit";
+import type { CreateHabit, HabitSummary, SavedHabitEntry } from "@repo/schemas/habit";
+import { Alert, AlertDescription } from "@repo/ui/components/alert";
+import { Button } from "@repo/ui/components/button";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@repo/ui/components/field";
+import { Input } from "@repo/ui/components/input";
+import { Spinner } from "@repo/ui/components/spinner";
+import { Plus } from "lucide-react";
+import { useId, useState } from "react";
+import type { ChangeEvent, FormEvent } from "react";
+import type { VerifiedSession } from "@/features/auth/auth.types";
+import { booleanState, formatTarget } from "@/features/habits/habit-display";
+import { EntryStamp } from "@/features/habits/habit-stamp";
+import { useHabitMutation } from "@/features/habits/habit-queries";
+
+/** Shows a recoverable save failure beside the form that caused it. */
+export function HabitSaveError({ error }: { error: Error | null }) {
+  if (!error) return null;
+  return (
+    <Alert role="alert" variant="destructive">
+      <AlertDescription>{error.message}</AlertDescription>
+    </Alert>
+  );
+}
+
+/** Local draft and validation for one new habit. */
+export function CreateHabitForm({ session }: { session: VerifiedSession }) {
+  const id = useId();
+  const mutation = useHabitMutation(session);
+  const [name, setName] = useState("");
+  const [type, setType] = useState<"boolean" | "quantity">("boolean");
+  const [target, setTarget] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const validName = habitNameSchema.safeParse(name);
+  const validTarget = habitTargetSchema.safeParse(Number(target));
+  const nameError = submitted && !validName.success;
+  const targetError = submitted && type === "quantity" && !validTarget.success;
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitted(true);
+    if (!validName.success || (type === "quantity" && !validTarget.success)) return;
+    const habit: CreateHabit =
+      type === "quantity" && validTarget.success
+        ? { name: validName.data, type, target: validTarget.data }
+        : { name: validName.data, type: "boolean" };
+    mutation.mutate(
+      { action: "create", habit },
+      {
+        onSuccess: () => {
+          setName("");
+          setTarget("");
+          setType("boolean");
+          setSubmitted(false);
+        },
+      },
+    );
+  }
+
+  return (
+    <form noValidate onSubmit={submit} className="flex flex-col gap-5">
+      <FieldGroup>
+        <Field data-invalid={nameError}>
+          <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
+          <Input
+            id={`${id}-name`}
+            value={name}
+            onChange={(event) => setName(event.currentTarget.value)}
+            readOnly={mutation.isPending}
+            aria-invalid={nameError}
+            aria-describedby={nameError ? `${id}-name-error` : undefined}
+          />
+          {nameError ? <FieldError id={`${id}-name-error`}>Enter a habit name.</FieldError> : null}
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor={`${id}-type`}>Type</FieldLabel>
+            <select
+              id={`${id}-type`}
+              className="field-select"
+              value={type}
+              disabled={mutation.isPending}
+              onChange={(event) =>
+                setType(event.currentTarget.value === "quantity" ? "quantity" : "boolean")
+              }
+            >
+              <option value="boolean">Yes or no</option>
+              <option value="quantity">Quantity</option>
+            </select>
+          </Field>
+          {type === "quantity" ? (
+            <Field data-invalid={targetError}>
+              <FieldLabel htmlFor={`${id}-target`}>Daily target</FieldLabel>
+              <Input
+                id={`${id}-target`}
+                type="number"
+                inputMode="decimal"
+                step="any"
+                className="font-mono tabular-nums"
+                value={target}
+                onChange={(event) => setTarget(event.currentTarget.value)}
+                readOnly={mutation.isPending}
+                aria-invalid={targetError}
+                aria-describedby={targetError ? `${id}-target-error` : undefined}
+              />
+              {targetError ? (
+                <FieldError id={`${id}-target-error`}>Enter a target greater than zero.</FieldError>
+              ) : null}
+            </Field>
+          ) : null}
+        </div>
+      </FieldGroup>
+      <HabitSaveError error={mutation.error} />
+      <Button type="submit" className="w-full" disabled={mutation.isPending}>
+        {mutation.isPending ? (
+          <Spinner data-icon="inline-start" aria-hidden="true" />
+        ) : (
+          <Plus data-icon="inline-start" aria-hidden="true" />
+        )}
+        Add habit
+      </Button>
+    </form>
+  );
+}
+
+/** Saves a boolean or quantity value for one habit and date. */
+export function HabitValueForm({
+  habit,
+  date,
+  entry,
+  session,
+  allowClear = false,
+}: {
+  habit: HabitSummary;
+  date: string;
+  entry: SavedHabitEntry | undefined;
+  session: VerifiedSession;
+  allowClear?: boolean;
+}) {
+  const id = useId();
+  const mutation = useHabitMutation(session);
+  const [draft, setDraft] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
+  const saved = entry ? String(entry.value) : "";
+  const value = draft ?? saved;
+  // Save only turns into a filled key once the shown value differs from the stored one.
+  const dirty = draft !== undefined && draft !== saved;
+  const label = habit.type === "boolean" ? `Status for ${habit.name}` : `Value for ${habit.name}`;
+  const target =
+    entry?.type === "quantity"
+      ? entry.target
+      : habit.type === "quantity"
+        ? habit.target
+        : undefined;
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const parsed = quantityValueSchema.safeParse(value === "" ? NaN : Number(value));
+    const entryValue =
+      habit.type === "boolean"
+        ? value === ""
+          ? undefined
+          : value === "true"
+        : parsed.success
+          ? parsed.data
+          : undefined;
+    setInvalid(entryValue === undefined);
+    if (entryValue === undefined) return;
+    mutation.mutate(
+      { action: "save", id: habit.id, date, entry: { value: entryValue } },
+      {
+        onSuccess: () => setDraft(undefined),
+      },
+    );
+  }
+
+  function changeValue(next: string) {
+    setDraft(next);
+    setInvalid(false);
+  }
+
+  const inputProps = {
+    "aria-label": label,
+    id,
+    value,
+    "aria-invalid": invalid,
+    "aria-describedby": invalid ? `${id}-error` : undefined,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      changeValue(event.currentTarget.value),
+  };
+
+  return (
+    // Full width on its own row; beside the habit name it shrinks to its controls.
+    <form
+      noValidate
+      onSubmit={submit}
+      className="flex w-full flex-col gap-2 sm:w-auto sm:flex-none"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        {habit.type === "boolean" ? (
+          <span className="relative block min-w-0 flex-1 sm:w-44 sm:flex-none">
+            <select {...inputProps} className="field-select pl-10" disabled={mutation.isPending}>
+              <option value="" disabled>
+                Choose status
+              </option>
+              <option value="true">Done</option>
+              <option value="false">Incomplete</option>
+            </select>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2"
+            >
+              <EntryStamp state={booleanState(value)} className="size-5" />
+            </span>
+          </span>
+        ) : (
+          <>
+            <Field className="min-w-0 flex-1 sm:w-36 sm:flex-none" data-invalid={invalid}>
+              <Input
+                {...inputProps}
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                placeholder="Enter value"
+                className="font-mono tabular-nums"
+                readOnly={mutation.isPending}
+              />
+            </Field>
+            {target === undefined ? null : (
+              <span aria-hidden="true" className="font-mono text-xs text-muted-foreground">
+                / {formatTarget(target)}
+              </span>
+            )}
+          </>
+        )}
+        <Button type="submit" variant={dirty ? "default" : "outline"} disabled={mutation.isPending}>
+          Save
+        </Button>
+        {allowClear && entry ? (
+          <Button
+            variant="ghost"
+            type="button"
+            disabled={mutation.isPending}
+            onClick={() => {
+              mutation.mutate(
+                { action: "clear", id: habit.id, date },
+                {
+                  onSuccess: () => {
+                    setDraft(undefined);
+                    setInvalid(false);
+                  },
+                },
+              );
+            }}
+          >
+            Clear entry
+          </Button>
+        ) : null}
+      </div>
+      {invalid ? (
+        <FieldError id={`${id}-error`}>
+          {habit.type === "boolean" ? "Choose a status." : "Enter a value of zero or more."}
+        </FieldError>
+      ) : null}
+      <HabitSaveError error={mutation.error} />
+    </form>
+  );
+}

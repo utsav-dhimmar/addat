@@ -4,11 +4,6 @@
     "build": {
       "dependsOn": ["^build", "@repo/web#build"],
       "outputs": ["dist/**"]
-    },
-    "dev": {
-      "dependsOn": ["^build", "@repo/web#build"],
-      "cache": false,
-      "persistent": true
     }
   }
 }
