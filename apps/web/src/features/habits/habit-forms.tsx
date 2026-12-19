@@ -1,3 +1,4 @@
+import { EditorDialog, supportsModalDialog } from "@repo/ui/components/editor-dialog";
 import { habitNameSchema, habitTargetSchema, quantityValueSchema } from "@repo/schemas/habit";
 import type { CreateHabit, HabitSummary, SavedHabitEntry } from "@repo/schemas/habit";
 import { Alert, AlertDescription } from "@repo/ui/components/alert";
@@ -27,6 +28,7 @@ export function HabitSaveError({ error }: { error: Error | null }) {
 export function CreateHabitForm({ session }: { session: VerifiedSession }) {
   const id = useId();
   const mutation = useHabitMutation(session);
+  const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [type, setType] = useState<"boolean" | "quantity">("boolean");
   const [target, setTarget] = useState("");
@@ -39,7 +41,10 @@ export function CreateHabitForm({ session }: { session: VerifiedSession }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
-    if (!validName.success || (type === "quantity" && !validTarget.success)) return;
+    if (!validName.success || (type === "quantity" && !validTarget.success)) {
+      document.getElementById(id + (validName.success ? "-target" : "-name"))?.focus();
+      return;
+    }
     const habit: CreateHabit =
       type === "quantity" && validTarget.success
         ? { name: validName.data, type, target: validTarget.data }
@@ -52,74 +57,115 @@ export function CreateHabitForm({ session }: { session: VerifiedSession }) {
           setTarget("");
           setType("boolean");
           setSubmitted(false);
+          setOpen(false);
         },
       },
     );
   }
 
+  function cancel() {
+    setOpen(false);
+    setName("");
+    setTarget("");
+    setType("boolean");
+    setSubmitted(false);
+    mutation.reset();
+  }
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-5">
-      <FieldGroup>
-        <Field data-invalid={nameError}>
-          <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
-          <Input
-            id={`${id}-name`}
-            value={name}
-            onChange={(event) => setName(event.currentTarget.value)}
-            readOnly={mutation.isPending}
-            aria-invalid={nameError}
-            aria-describedby={nameError ? `${id}-name-error` : undefined}
-          />
-          {nameError ? <FieldError id={`${id}-name-error`}>Enter a habit name.</FieldError> : null}
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field>
-            <FieldLabel htmlFor={`${id}-type`}>Type</FieldLabel>
-            <select
-              id={`${id}-type`}
-              className="field-select"
-              value={type}
-              disabled={mutation.isPending}
-              onChange={(event) =>
-                setType(event.currentTarget.value === "quantity" ? "quantity" : "boolean")
-              }
-            >
-              <option value="boolean">Yes or no</option>
-              <option value="quantity">Quantity</option>
-            </select>
-          </Field>
-          {type === "quantity" ? (
-            <Field data-invalid={targetError}>
-              <FieldLabel htmlFor={`${id}-target`}>Daily target</FieldLabel>
-              <Input
-                id={`${id}-target`}
-                type="number"
-                inputMode="decimal"
-                step="any"
-                className="font-mono tabular-nums"
-                value={target}
-                onChange={(event) => setTarget(event.currentTarget.value)}
-                readOnly={mutation.isPending}
-                aria-invalid={targetError}
-                aria-describedby={targetError ? `${id}-target-error` : undefined}
-              />
-              {targetError ? (
-                <FieldError id={`${id}-target-error`}>Enter a target greater than zero.</FieldError>
-              ) : null}
-            </Field>
-          ) : null}
-        </div>
-      </FieldGroup>
-      <HabitSaveError error={mutation.error} />
-      <Button type="submit" className="w-full" disabled={mutation.isPending}>
-        {mutation.isPending ? (
-          <Spinner data-icon="inline-start" aria-hidden="true" />
-        ) : (
-          <Plus data-icon="inline-start" aria-hidden="true" />
-        )}
-        Add habit
-      </Button>
-    </form>
+    <>
+      {supportsModalDialog() && (
+        <Button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <Plus aria-hidden="true" /> New habit
+        </Button>
+      )}
+      {(open || !supportsModalDialog()) && (
+        <EditorDialog
+          title="New habit"
+          titleId="new-habit-heading"
+          busy={mutation.isPending}
+          dismiss={cancel}
+        >
+          <form noValidate onSubmit={submit} className="flex flex-col gap-5">
+            <FieldGroup>
+              <Field data-invalid={nameError}>
+                <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
+                <Input
+                  id={`${id}-name`}
+                  value={name}
+                  onChange={(event) => setName(event.currentTarget.value)}
+                  readOnly={mutation.isPending}
+                  aria-invalid={nameError}
+                  aria-describedby={nameError ? `${id}-name-error` : undefined}
+                />
+                {nameError ? (
+                  <FieldError id={`${id}-name-error`}>Enter a habit name.</FieldError>
+                ) : null}
+              </Field>
+              <div className="grid gap-4 sm:has-[input]:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor={`${id}-type`}>Type</FieldLabel>
+                  <select
+                    id={`${id}-type`}
+                    className="field-select"
+                    value={type}
+                    disabled={mutation.isPending}
+                    onChange={(event) =>
+                      setType(event.currentTarget.value === "quantity" ? "quantity" : "boolean")
+                    }
+                  >
+                    <option value="boolean">Yes or no</option>
+                    <option value="quantity">Quantity</option>
+                  </select>
+                </Field>
+                {type === "quantity" ? (
+                  <Field data-invalid={targetError}>
+                    <FieldLabel htmlFor={`${id}-target`}>Daily target</FieldLabel>
+                    <Input
+                      id={`${id}-target`}
+                      type="number"
+                      inputMode="decimal"
+                      step="any"
+                      className="tabular-nums"
+                      value={target}
+                      onChange={(event) => setTarget(event.currentTarget.value)}
+                      readOnly={mutation.isPending}
+                      aria-invalid={targetError}
+                      aria-describedby={targetError ? `${id}-target-error` : undefined}
+                    />
+                    {targetError ? (
+                      <FieldError id={`${id}-target-error`}>
+                        Enter a target greater than zero.
+                      </FieldError>
+                    ) : null}
+                  </Field>
+                ) : null}
+              </div>
+            </FieldGroup>
+            <HabitSaveError error={mutation.error} />
+            <div className="flex flex-wrap justify-end gap-2">
+              {open && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={mutation.isPending}
+                  onClick={cancel}
+                >
+                  Cancel
+                </Button>
+              )}
+              <Button type="submit" disabled={mutation.isPending}>
+                {mutation.isPending ? (
+                  <Spinner data-icon="inline-start" aria-hidden="true" />
+                ) : (
+                  <Plus data-icon="inline-start" aria-hidden="true" />
+                )}
+                Add habit
+              </Button>
+            </div>
+          </form>
+        </EditorDialog>
+      )}
+    </>
   );
 }
 
@@ -194,11 +240,11 @@ export function HabitValueForm({
     <form
       noValidate
       onSubmit={submit}
-      className="flex w-full flex-col gap-2 sm:w-auto sm:flex-none"
+      className="flex w-full flex-col gap-2 sm:w-auto sm:max-w-full sm:flex-initial"
     >
       <div className="flex flex-wrap items-center gap-2">
         {habit.type === "boolean" ? (
-          <span className="relative block min-w-0 flex-1 sm:w-44 sm:flex-none">
+          <span className="relative block min-w-44 flex-1 sm:w-48 sm:flex-initial">
             <select {...inputProps} className="field-select pl-10" disabled={mutation.isPending}>
               <option value="" disabled>
                 Choose status
@@ -215,7 +261,7 @@ export function HabitValueForm({
           </span>
         ) : (
           <>
-            <Field className="min-w-0 flex-1 sm:w-36 sm:flex-none" data-invalid={invalid}>
+            <Field className="min-w-28 flex-1 sm:w-36 sm:flex-initial" data-invalid={invalid}>
               <Input
                 {...inputProps}
                 type="number"
@@ -223,12 +269,12 @@ export function HabitValueForm({
                 min="0"
                 step="any"
                 placeholder="Enter value"
-                className="font-mono tabular-nums"
+                className="tabular-nums"
                 readOnly={mutation.isPending}
               />
             </Field>
             {target === undefined ? null : (
-              <span aria-hidden="true" className="font-mono text-xs text-muted-foreground">
+              <span aria-hidden="true" className="text-xs text-muted-foreground">
                 / {formatTarget(target)}
               </span>
             )}

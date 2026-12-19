@@ -1,0 +1,22 @@
+[
+  {
+    "mode": "redesign",
+    "depth": "full",
+    "scope": "app",
+    "shape": "app screen",
+    "theme": "brand",
+    "axes": "light/grotesk-sans/chromatic-indigo",
+    "hero": "none",
+    "nav": "persistent sidebar and compact menu",
+    "footer": "utility links",
+    "imagery": "live calendar",
+    "photos": [],
+    "entry": "home",
+    "fingerprint": "addat-year-dial",
+    "sections": ["home", "habits", "planner", "tags", "about", "status"],
+    "signature": "live year dial",
+    "waived": [],
+    "prompt": "Private daily habit tracker and weekly task planner for one owner",
+    "date": "2026-12-19"
+  }
+]

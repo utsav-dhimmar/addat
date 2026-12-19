@@ -1,0 +1,58 @@
+:root {
+  color-scheme: light;
+  --font-body: "Instrument Sans Variable", system-ui, sans-serif;
+  --desk: #1c2466;
+  --ink: #181c34;
+  --marigold: #f7ae0c;
+  --neel: #e8ecff;
+  --madder: #af2636;
+  --background: #fdfdfc;
+  --foreground: var(--ink);
+  --card: #ffffff;
+  --card-foreground: var(--ink);
+  --popover: var(--card);
+  --popover-foreground: var(--ink);
+  --primary: #35449c;
+  --primary-foreground: var(--card);
+  --secondary: #eef0f5;
+  --secondary-foreground: var(--ink);
+  --muted: #f4f5f8;
+  --muted-foreground: #555f74;
+  --accent: var(--primary);
+  --accent-foreground: var(--primary-foreground);
+  --destructive: var(--madder);
+  --border: #dde0e8;
+  --input: #7c869b;
+  --ring: var(--primary);
+  --sidebar: #f5f6fa;
+  --sidebar-foreground: #434c64;
+  --sidebar-primary: var(--neel);
+  --sidebar-primary-foreground: var(--desk);
+  --sidebar-accent: #ebedf5;
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--primary);
+  --radius: 0.55rem;
+  --overlay: rgb(15 20 47 / 45%);
+  --dialog-shadow: 0 16px 64px rgb(17 25 66 / 18%);
+  --google-blue: #4285f4;
+  --google-green: #34a853;
+  --google-yellow: #fbbc05;
+  --google-red: #ea4335;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --dur-micro: 120ms;
+  --container: 1440px;
+}
+@theme inline {
+  --font-sans: var(--font-body);
+  --font-heading: var(--font-body);
+  --color-desk: var(--desk);
+  --color-ink: var(--ink);
+  --color-marigold: var(--marigold);
+  --color-neel: var(--neel);
+  --color-madder: var(--madder);
+}

@@ -6,7 +6,7 @@ import { HabitBoard } from "@/features/habits/habit-board";
 export function HabitsPage() {
   return (
     <section className="flex flex-col gap-8">
-      <PageHeader title="Habits" eyebrow="Daily ledger" />
+      <PageHeader title="Habits" />
       <HabitBoard session={useVerifiedSession()} />
     </section>
   );

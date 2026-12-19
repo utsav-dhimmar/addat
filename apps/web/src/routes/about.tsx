@@ -2,7 +2,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Badge } from "@repo/ui/components/badge";
 import { PageHeader } from "@/layout/page-header";
 import { BrandMark } from "@/layout/brand";
-import { stagger } from "@/layout/motion";
 
 /** Public description of the application. */
 export const Route = createFileRoute("/about")({
@@ -35,12 +34,9 @@ const areas = [
 function AboutPage() {
   return (
     <section className="flex flex-col gap-10">
-      <PageHeader title="About" eyebrow="The ledger" />
+      <PageHeader title="About" />
       <div className="grid gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
-        <div
-          className="reveal flex flex-col gap-5 text-lg leading-relaxed text-muted-foreground"
-          style={stagger(1)}
-        >
+        <div className="flex flex-col gap-5 leading-relaxed text-muted-foreground">
           <p>
             <strong className="font-semibold text-foreground">
               Addat is a private habit tracker for one person.
@@ -52,13 +48,13 @@ function AboutPage() {
             Create and edit names and colors in the tag catalog. Use Planner for weekly notes,
             priorities and dated tasks.
           </p>
-          <p className="eyebrow flex items-center gap-3 text-muted-foreground">
+          <p className="text-sm flex items-center gap-3 text-muted-foreground">
             <BrandMark className="size-8 text-primary" />
-            One owner · One ledger · One year
+            One owner, one ledger, one year
           </p>
         </div>
-        <div className="reveal" style={stagger(2)}>
-          <h2 className="eyebrow text-muted-foreground">What’s inside</h2>
+        <div>
+          <h2>What’s inside</h2>
           <ul className="mt-3 border-b border-border">
             {areas.map((area) => (
               <li
@@ -71,7 +67,7 @@ function AboutPage() {
                     {area.detail}
                   </p>
                 </div>
-                <Badge variant={area.state === "Available" ? "default" : "outline"}>
+                <Badge variant={area.state === "Available" ? "secondary" : "outline"}>
                   {area.state}
                 </Badge>
               </li>

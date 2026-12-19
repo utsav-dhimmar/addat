@@ -1,0 +1,10 @@
+shots/
+before/
+before.json
+before.txt
+compare.html
+*.txt
+vite/
+fixture.mts
+salt
+shots-review.md

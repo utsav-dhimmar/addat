@@ -11,7 +11,7 @@ import {
   AlertDialogTitle,
 } from "@repo/ui/components/alert-dialog";
 import { Button } from "@repo/ui/components/button";
-import { Card, CardContent, CardHeader } from "@repo/ui/components/card";
+import { EditorDialog, supportsModalDialog } from "@repo/ui/components/editor-dialog";
 import {
   Empty,
   EmptyDescription,
@@ -21,9 +21,8 @@ import {
 } from "@repo/ui/components/empty";
 import { Skeleton } from "@repo/ui/components/skeleton";
 import { Spinner } from "@repo/ui/components/spinner";
-import { Pencil, Tags, Trash2 } from "lucide-react";
+import { Pencil, Plus, Tags, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
-import { stagger } from "@/layout/motion";
 import type { VerifiedSession } from "@/features/auth/auth.types";
 import { TagRequestError } from "@/features/tags/tag-client";
 import { TagEditor } from "@/features/tags/tag-editor";
@@ -32,8 +31,7 @@ import { useTagCatalog } from "@/features/tags/tag-queries";
 /** Placeholder shown only while the catalog's first read is in flight. */
 function CatalogSkeleton() {
   return (
-    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-10">
-      <Skeleton aria-hidden="true" className="h-80 rounded-xl" />
+    <div className="grid min-w-0 gap-5">
       <div aria-hidden="true" className="flex flex-col gap-3">
         <Skeleton className="h-[4.5rem] rounded-xl" />
         <Skeleton className="h-[4.5rem] rounded-xl" />
@@ -46,17 +44,24 @@ function CatalogSkeleton() {
 /** Presents the verified owner's catalog and coordinates edit and delete selections. */
 export function TagCatalog({ session }: { session: VerifiedSession }) {
   const { list, mutation, retry } = useTagCatalog(session);
+  const [creating, setCreating] = useState(false);
   const [editor, setEditor] = useState<Tag>();
   const [deleting, setDeleting] = useState<Tag>();
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
+  const createButton = useRef<HTMLButtonElement>(null);
+
+  function closeEditor() {
+    setEditor(undefined);
+    setCreating(false);
+  }
 
   async function save(value: CreateTag) {
     await mutation.mutateAsync(
       editor ? { method: "PATCH", id: editor.id, value } : { method: "POST", value },
     );
-    setEditor(undefined);
+    closeEditor();
   }
 
   function openDelete(tag: Tag, trigger: HTMLButtonElement) {
@@ -78,7 +83,7 @@ export function TagCatalog({ session }: { session: VerifiedSession }) {
 
   if (list.isPending)
     return (
-      <div className="flex flex-col gap-6">
+      <div className="col-span-full flex flex-col gap-6">
         <p role="status" className="flex items-center gap-2 text-muted-foreground">
           <Spinner aria-hidden="true" />
           Loading tags…
@@ -91,7 +96,7 @@ export function TagCatalog({ session }: { session: VerifiedSession }) {
     (list.error.status === 401 || list.error.status === 403);
   if (list.isError && (!list.data || accessDenied)) {
     return (
-      <div className="reveal flex flex-col items-start gap-4">
+      <div className="col-span-full flex flex-col items-start gap-4">
         <Alert role="alert" variant="destructive">
           <AlertDescription>
             {accessDenied ? list.error.message : "Could not load your tags."}
@@ -104,28 +109,30 @@ export function TagCatalog({ session }: { session: VerifiedSession }) {
 
   const tags = list.data ?? [];
   return (
-    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-10">
-      <section aria-labelledby="tag-editor-title" className="reveal lg:sticky lg:top-8">
-        <Card>
-          <CardHeader className="gap-2">
-            <p className="eyebrow text-primary">
-              {editor ? "Amend an entry" : "Add to the catalog"}
-            </p>
-            <h2
-              id="tag-editor-title"
-              ref={editorHeading}
-              tabIndex={-1}
-              className="rounded-lg font-display text-2xl leading-none"
-            >
-              {editor ? `Edit ${editor.name}` : "New tag"}
-            </h2>
-          </CardHeader>
-          <CardContent>
-            <TagEditor tag={editor} save={save} cancel={() => setEditor(undefined)} />
-          </CardContent>
-        </Card>
-      </section>
-      <div className="grid min-w-0 gap-4">
+    <>
+      {supportsModalDialog() && (
+        <Button
+          type="button"
+          ref={createButton}
+          aria-haspopup="dialog"
+          onClick={() => setCreating(true)}
+        >
+          <Plus aria-hidden="true" />
+          New tag
+        </Button>
+      )}
+      <div className="col-span-full grid min-w-0 gap-4">
+        {(!supportsModalDialog() || editor || creating) && (
+          <EditorDialog
+            title={editor ? `Edit ${editor.name}` : "New tag"}
+            titleId="tag-editor-title"
+            busy={mutation.isPending}
+            dismiss={closeEditor}
+            fallbackHeading={editorHeading}
+          >
+            <TagEditor tag={editor} save={save} cancel={closeEditor} />
+          </EditorDialog>
+        )}
         {list.isError ? (
           <Alert role="alert" variant="destructive">
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
@@ -152,26 +159,19 @@ export function TagCatalog({ session }: { session: VerifiedSession }) {
             </EmptyHeader>
           </Empty>
         ) : (
-          <ul
-            aria-label="Your tags"
-            className="ledger rounded-2xl bg-card px-4 ring-1 ring-foreground/10 sm:px-5"
-          >
-            {tags.map((tag, index) => (
-              <li
-                key={tag.id}
-                className="reveal flex flex-wrap items-center gap-x-4 gap-y-3 py-4"
-                style={stagger(Math.min(index, 6) + 1)}
-              >
+          <ul aria-label="Your tags" className="ledger border-y">
+            {tags.map((tag) => (
+              <li key={tag.id} className="flex items-center gap-3 py-3 sm:gap-4">
                 <span
                   aria-hidden="true"
-                  className="size-10 shrink-0 rounded-xl ring-1 ring-ink/15"
+                  className="size-7 shrink-0 rounded-lg ring-1 ring-ink/15"
                   style={{ backgroundColor: tag.color }}
                 />
-                <div className="min-w-0 flex-1 basis-40">
-                  <p className="truncate font-semibold">{tag.name}</p>
-                  <p className="font-mono text-xs text-muted-foreground">{tag.color}</p>
+                <div className="min-w-0 flex-1 sm:grid sm:grid-cols-2 sm:items-center">
+                  <p className="font-semibold wrap-anywhere">{tag.name}</p>
+                  <p className="text-sm text-muted-foreground">{tag.color}</p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex gap-1">
                   <Button
                     aria-label={`Edit ${tag.name}`}
                     size="sm"
@@ -180,7 +180,7 @@ export function TagCatalog({ session }: { session: VerifiedSession }) {
                     onClick={() => setEditor(tag)}
                   >
                     <Pencil data-icon="inline-start" aria-hidden="true" />
-                    Edit
+                    <span className="hidden sm:inline">Edit</span>
                   </Button>
                   <Button
                     aria-label={`Delete ${tag.name}`}
@@ -191,7 +191,7 @@ export function TagCatalog({ session }: { session: VerifiedSession }) {
                     onClick={(event) => openDelete(tag, event.currentTarget)}
                   >
                     <Trash2 data-icon="inline-start" aria-hidden="true" />
-                    Delete
+                    <span className="hidden sm:inline">Delete</span>
                   </Button>
                 </div>
               </li>
@@ -208,7 +208,9 @@ export function TagCatalog({ session }: { session: VerifiedSession }) {
         <AlertDialogContent
           initialFocus={cancelButton}
           finalFocus={() =>
-            deleteTrigger.current?.isConnected ? deleteTrigger.current : editorHeading.current
+            deleteTrigger.current?.isConnected
+              ? deleteTrigger.current
+              : (createButton.current ?? editorHeading.current)
           }
         >
           <AlertDialogHeader>
@@ -238,6 +240,6 @@ export function TagCatalog({ session }: { session: VerifiedSession }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 }

@@ -147,7 +147,7 @@ export function HabitHeatmap({
               return (
                 <span
                   key={month}
-                  className="eyebrow text-muted-foreground"
+                  className="text-sm text-muted-foreground"
                   style={{
                     gridColumnStart: Math.floor((firstWeekday + start) / 7) + 2,
                     gridColumnEnd: "span 1",
@@ -164,7 +164,7 @@ export function HabitHeatmap({
                 <div
                   role="rowheader"
                   aria-label={long}
-                  className="eyebrow self-center text-muted-foreground"
+                  className="text-sm self-center text-muted-foreground"
                 >
                   {short}
                 </div>
@@ -209,7 +209,7 @@ export function HabitHeatmap({
         <time dateTime={shown} className="font-medium">
           {formatHabitDate(shown)}
         </time>
-        <p className="font-mono text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {shownDay ? dayDescription(shownDay, period) : ""}
         </p>
       </div>

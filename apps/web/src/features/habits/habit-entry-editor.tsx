@@ -52,7 +52,7 @@ export function HistoryEntries({
       {history.data ? (
         <div className="grid gap-6 md:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
           <div className="min-w-0">
-            <p className="eyebrow text-muted-foreground">Saved entries</p>
+            <p className="text-sm text-muted-foreground">Saved entries</p>
             {history.data.length ? (
               <ul className="ledger mt-3 max-h-80 overflow-y-auto rounded-xl bg-card ring-1 ring-foreground/10">
                 {history.data.map((saved) => (
@@ -63,13 +63,11 @@ export function HistoryEntries({
                       className="h-auto w-full flex-wrap justify-between gap-x-3 gap-y-1 rounded-none px-4 py-3 font-normal hover:bg-secondary aria-[current=true]:bg-neel aria-[current=true]:text-foreground"
                       onClick={() => setDate(saved.date)}
                     >
-                      <time dateTime={saved.date} className="font-mono text-xs">
+                      <time dateTime={saved.date} className="text-xs">
                         {formatHabitDay(saved.date)}
                       </time>
                       {/* Keeps a space between date and value in the spoken name. */}{" "}
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {valueLabel(saved)}
-                      </span>
+                      <span className="text-xs text-muted-foreground">{valueLabel(saved)}</span>
                     </Button>
                   </li>
                 ))}
@@ -106,8 +104,8 @@ export function HistoryEntries({
                 aria-label={`Entry for ${date}`}
                 className="rounded-xl bg-card p-4 ring-1 ring-foreground/10 sm:p-5"
               >
-                <p className="eyebrow text-muted-foreground">Saved value</p>
-                <p role="status" className="mt-1.5 font-mono text-sm">
+                <p className="text-sm text-muted-foreground">Saved value</p>
+                <p role="status" className="mt-1.5 text-sm">
                   {entry ? valueLabel(entry) : "No entry"}
                 </p>
                 <div className="mt-4 border-t border-border pt-4">

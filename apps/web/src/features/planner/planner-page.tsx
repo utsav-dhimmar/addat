@@ -54,11 +54,12 @@ export function PlannerPage() {
   }
   return (
     <section className="grid min-w-0 grid-cols-1 gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <PageHeader title="Planner" eyebrow={plan?.label ?? "Weekly"} />
         {plan && (
           <div className="flex max-w-full flex-wrap items-center gap-2">
             <Button
+              size="icon"
               variant="outline"
               aria-label="Previous week"
               disabled={plan.monday === firstPlannerDate}
@@ -71,17 +72,18 @@ export function PlannerPage() {
             </Button>
             <Button
               variant="outline"
+              size="icon"
               aria-label="Next week"
               disabled={plan.dates[6] === lastPlannerDate}
               onClick={() => navigate(weekDates(plan.monday, 1)[0])}
             >
               <ChevronRight />
             </Button>
-            <label className="flex max-w-full flex-wrap items-center gap-2 text-sm">
-              Jump to date
+            <label className="flex max-w-full items-center gap-2 text-sm">
+              <span className="shrink-0">Jump to date</span>
               <input
                 type="date"
-                className="min-w-0 max-w-full rounded-lg border border-ink/25 bg-card px-2 py-1.5"
+                className="planner-input max-w-44 flex-1"
                 min={firstPlannerDate}
                 max={lastPlannerDate}
                 key={plan.monday}
@@ -132,48 +134,47 @@ export function PlannerPage() {
               />
             )
           )}
-          <div className="grid min-w-0 overflow-hidden rounded-xl border border-ink/15 bg-card sm:grid-cols-[2fr_3fr]">
+          <div className="grid min-w-0 divide-y overflow-hidden rounded-xl border bg-card sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:divide-x sm:divide-y-0">
             {(["focus", "notes"] as const).map((field) => {
               const focus = field === "focus",
                 label = focus ? "Focus of the Week" : "Weekly notes";
               return (
-                <button
+                <div
                   key={field}
-                  aria-label={"Edit " + label}
                   className={
-                    "cursor-pointer p-5 text-left [overflow-wrap:anywhere] focus-visible:outline-offset-[-4px] sm:p-6 " +
-                    (focus ? "bg-desk text-primary-foreground" : "")
-                  }
-                  onClick={() =>
-                    start({
-                      kind: "text",
-                      id: plan.monday,
-                      value: { revision: plan.text.revision, [field]: plan.text[field] },
-                    })
+                    "relative min-w-0 px-4 pb-4 pt-1 hover:bg-muted sm:px-5 " +
+                    (focus ? "bg-neel/50" : "")
                   }
                 >
-                  <span className="eyebrow mb-4 flex items-center justify-between gap-1">
+                  <button
+                    type="button"
+                    aria-label={"Edit " + label}
+                    className="flex h-11 w-full items-center justify-between gap-2 text-sm font-semibold after:absolute after:inset-0"
+                    onClick={() =>
+                      start({
+                        kind: "text",
+                        id: plan.monday,
+                        value: { revision: plan.text.revision, [field]: plan.text[field] },
+                      })
+                    }
+                  >
                     {label}
-                    <Pencil
-                      aria-hidden
-                      size={15}
-                      className={focus ? "text-marigold" : "text-primary"}
-                    />
-                  </span>
+                    <Pencil aria-hidden size={15} className="text-muted-foreground" />
+                  </button>
                   <span
                     className={
                       "block whitespace-pre-wrap " +
-                      (focus ? "font-display text-2xl leading-tight" : "text-base")
+                      (plan.text[field] ? "text-base" : "text-base text-muted-foreground")
                     }
                   >
                     {plan.text[field] || (focus ? "Set a priority" : "Add notes for this week")}
                   </span>
-                </button>
+                </div>
               );
             })}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-2xl sm:text-3xl">
+            <h2>
               {range.formatRange(new Date(plan.monday), new Date(plan.dates[6] ?? plan.monday))}
             </h2>
             <Button

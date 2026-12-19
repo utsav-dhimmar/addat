@@ -1,3 +1,4 @@
+import { cn } from "@repo/ui/lib/utils";
 import { Plus, Repeat2 } from "lucide-react";
 import type { Plan, PlannerWrite, Task } from "@repo/schemas/planner";
 import { weekdayOf } from "@repo/domain/planner";
@@ -7,7 +8,7 @@ import { weekdays } from "@/features/planner/planner-editor";
 type Start = (draft: PlannerWrite, immediate?: boolean) => void;
 type Props = { plan: Plan; start: Start };
 const link =
-  "cursor-pointer py-1 text-sm font-semibold text-primary underline-offset-4 hover:underline";
+  "min-h-11 rounded-lg px-2 text-sm font-semibold text-primary underline-offset-4 hover:underline";
 const dayLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
   day: "numeric",
@@ -39,13 +40,13 @@ function TaskRow({ row, start }: { row: Task; start: Start }) {
     else start(one);
   }
   return (
-    <li className="grid min-w-0 gap-1 border-t border-ink/15 py-3 text-sm">
-      <label className="flex min-w-0 items-start gap-2">
+    <li className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 border-t py-1 text-sm sm:border-0">
+      <label className="flex min-h-11 min-w-0 flex-1 basis-32 items-center gap-3 text-base">
         {!skipped && (
           <input
             type="checkbox"
             checked={done}
-            className="mt-0.5 size-4 shrink-0 accent-primary"
+            className="size-5 shrink-0 accent-primary"
             onChange={() => change("complete")}
           />
         )}
@@ -57,7 +58,7 @@ function TaskRow({ row, start }: { row: Task; start: Start }) {
           Weekly
         </span>
       )}
-      <div className="flex flex-wrap gap-x-3">
+      <div className="ml-auto flex flex-wrap gap-x-1">
         {!skipped && (
           <button
             className={link}
@@ -75,7 +76,7 @@ function TaskRow({ row, start }: { row: Task; start: Start }) {
           )
         ) : (
           <button
-            className={link + " text-madder"}
+            className={cn(link, "text-destructive")}
             aria-label={"Delete " + title}
             onClick={() => {
               if (window.confirm("Delete “" + title + "”?"))
@@ -114,7 +115,7 @@ export function newTask(date: string): PlannerWrite {
 /** Present seven ordered date sections and a separate restore list for each day. */
 export function PlannerDays({ plan, start }: Props) {
   return (
-    <div className="grid min-w-0 gap-px overflow-hidden rounded-xl bg-border ring-1 ring-border xl:grid-cols-7">
+    <div className="min-w-0 divide-y border-y">
       {plan.dates.map((date, i) => {
         const today = date === plan.today;
         const tasks = plan.tasks.filter((t) => t.date === date);
@@ -124,38 +125,43 @@ export function PlannerDays({ plan, start }: Props) {
           <section
             key={date}
             className={
-              "min-w-0 p-3 [overflow-wrap:anywhere] sm:p-4 xl:min-h-64 xl:p-3 " +
-              (today ? "bg-neel" : "bg-card")
+              "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-2 py-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto] sm:px-4 " +
+              (today ? "bg-neel/60" : "bg-card")
             }
           >
-            <h3 className="mb-2 flex flex-wrap items-center justify-between gap-1 xl:block">
-              <span className="block text-sm font-semibold">{weekdays[i]}</span>
-              <time className="font-display text-2xl" dateTime={date}>
+            <h3 className="flex min-h-12 flex-wrap items-center gap-x-2 sm:block sm:py-1">
+              <span className="block text-base font-semibold">{weekdays[i]}</span>
+              <time className="text-sm font-normal text-muted-foreground" dateTime={date}>
                 {dayLabel.format(new Date(date))}
               </time>
               {today && (
-                <span className="block w-fit rounded bg-marigold px-1.5 text-xs font-semibold">
+                <span className="inline-block rounded bg-marigold px-1.5 text-xs font-semibold sm:ml-2">
                   Today
                 </span>
               )}
             </h3>
-            <ul>
-              {visible.map((row) => (
-                <TaskRow key={row.id} row={row} start={start} />
-              ))}
-            </ul>
-            {skipped.length > 0 && (
-              <>
-                <h4 className="text-sm font-semibold">Skipped</h4>
-                <ul>
-                  {skipped.map((row) => (
-                    <TaskRow key={row.id} row={row} start={start} />
-                  ))}
-                </ul>
-              </>
-            )}
+            <div className="col-span-full row-start-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+              <ul className="divide-y">
+                {visible.map((row) => (
+                  <TaskRow key={row.id} row={row} start={start} />
+                ))}
+              </ul>
+              {skipped.length > 0 && (
+                <>
+                  <h4 className="text-sm font-semibold">Skipped</h4>
+                  <ul>
+                    {skipped.map((row) => (
+                      <TaskRow key={row.id} row={row} start={start} />
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
             <button
-              className={link + " flex items-center gap-1"}
+              className={
+                link +
+                " col-start-2 row-start-1 flex items-center gap-1 hover:bg-muted sm:col-start-3"
+              }
               aria-label={"Add task on " + weekdays[i]}
               onClick={() => start(newTask(date))}
             >
@@ -172,9 +178,9 @@ export function PlannerDays({ plan, start }: Props) {
 /** Show effective dates even for templates whose first week is still ahead. */
 export function Templates({ plan, start }: Props) {
   return (
-    <section className="border-t border-ink/20 pt-5">
+    <section className="pt-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-3xl">Weekday templates</h2>
+        <h2>Weekday templates</h2>
         <button
           className={link}
           onClick={() =>
@@ -193,7 +199,7 @@ export function Templates({ plan, start }: Props) {
           + New template
         </button>
       </div>
-      <p className="mb-4 text-sm text-muted-foreground">
+      <p className="mt-1 mb-4 text-sm text-muted-foreground">
         Repeat a task each week. To change weekdays, stop the old template and start a new one.
       </p>
       {plan.templates.map((s) => {

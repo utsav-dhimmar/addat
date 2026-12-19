@@ -1,13 +1,12 @@
 import { useMemo } from "react";
 import { isoWeek } from "@repo/domain/iso-week";
 import { cn } from "@repo/ui/lib/utils";
-import { cssVars } from "@/layout/motion";
 import type { LocalDay } from "@/shared/local-day";
 import { yearProgress } from "@/shared/year-progress";
 import type { YearProgress } from "@/shared/year-progress";
 
 const CENTER = 100;
-const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 interface DialTick {
   readonly id: string;
@@ -119,7 +118,7 @@ export function YearDial({ day, detail = "full", className }: YearDialProps) {
           strokeWidth={0.6}
           opacity={0.22}
         />
-        <g className="dial-ring">
+        <g>
           {ticks.map((item) => (
             <line
               key={item.id}
@@ -142,10 +141,10 @@ export function YearDial({ day, detail = "full", className }: YearDialProps) {
                   textAnchor="middle"
                   dominantBaseline="central"
                   fontSize={6.2}
-                  letterSpacing={0.6}
+
                   className={cn(
-                    "font-mono font-medium",
-                    item.current ? "fill-marigold" : "fill-current opacity-55",
+                    "font-semibold",
+                    item.current ? "fill-marigold" : "fill-current opacity-85",
                   )}
                 >
                   {item.name}
@@ -156,7 +155,7 @@ export function YearDial({ day, detail = "full", className }: YearDialProps) {
         {detail === "mark" ? (
           <circle cx={CENTER} cy={CENTER} r={3} className="fill-marigold" />
         ) : null}
-        <g className="dial-today">
+        <g>
           <line
             x1={hand.x}
             y1={hand.y}
@@ -174,16 +173,11 @@ export function YearDial({ day, detail = "full", className }: YearDialProps) {
           aria-hidden="true"
           className="absolute inset-[20%] flex flex-col items-center justify-center text-center"
         >
-          <span className="eyebrow text-[4.2cqw] tracking-[0.14em] text-khadi/75">
-            {weekday} · {month}
+          <span className="text-[5cqw] font-medium">
+            {weekday}, {month}
           </span>
-          <span
-            style={cssVars({ "--dial-value": year.day })}
-            className="dial-count font-display text-[27cqw] leading-none text-khadi"
-          />
-          <span className="eyebrow text-[4.2cqw] tracking-[0.14em] text-marigold">
-            Day {year.dayOfYear} / {year.daysInYear} · W{week}
-          </span>
+          <span className="text-[26cqw] font-semibold leading-none tracking-tight">{year.day}</span>
+          <span className="mt-1 text-[5cqw] font-medium text-marigold">Week {week}</span>
         </div>
       ) : null}
     </div>

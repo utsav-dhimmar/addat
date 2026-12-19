@@ -64,16 +64,16 @@ export function TagEditor({ tag, save, cancel }: TagEditorProps) {
       {/* A live chip in the tag's colour. Decorative: it repeats the two fields below. */}
       <div
         aria-hidden="true"
-        className="desk flex items-center justify-between gap-4 rounded-xl px-4 py-3"
+        className="bg-muted flex items-center justify-between gap-4 rounded-xl px-4 py-3"
       >
         <span className="flex min-w-0 items-center gap-3">
           <span
-            className="size-3.5 shrink-0 rounded-full ring-1 ring-khadi/50"
+            className="size-3.5 shrink-0 rounded-full ring-1 ring-border"
             style={{ backgroundColor: preview.success ? preview.data : defaults.color }}
           />
           <span className="truncate text-sm font-medium">{name.trim() || "Untitled tag"}</span>
         </span>
-        <span className="eyebrow shrink-0 text-muted-foreground">Preview</span>
+        <span className="text-sm shrink-0 text-muted-foreground">Preview</span>
       </div>
       <FieldGroup>
         <Controller
@@ -109,7 +109,7 @@ export function TagEditor({ tag, save, cancel }: TagEditorProps) {
                 <Input
                   type="color"
                   aria-label="Choose tag color"
-                  className="w-10 shrink-0 rounded-full p-1"
+                  className="w-12 sm:w-10 shrink-0 rounded-full p-1"
                   value={preview.success ? preview.data : defaults.color}
                   onChange={(event) => field.onChange(event.currentTarget.value.toUpperCase())}
                   disabled={isSubmitting}
@@ -118,7 +118,7 @@ export function TagEditor({ tag, save, cancel }: TagEditorProps) {
                   {...field}
                   id={`${id}-color`}
                   spellCheck={false}
-                  className="font-mono"
+                  className="tabular-nums"
                   readOnly={isSubmitting}
                   aria-invalid={fieldState.invalid}
                   aria-describedby={fieldState.invalid ? `${id}-color-error` : undefined}
@@ -138,16 +138,14 @@ export function TagEditor({ tag, save, cancel }: TagEditorProps) {
           <AlertDescription>{errors.root.message}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" className="flex-1" disabled={isSubmitting}>
+      <div className="flex flex-row-reverse flex-wrap gap-2">
+        <Button type="submit" disabled={isSubmitting}>
           {isSubmitting ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
           {tag ? "Save changes" : "Add tag"}
         </Button>
-        {tag ? (
-          <Button type="button" variant="outline" onClick={cancel} disabled={isSubmitting}>
-            Cancel
-          </Button>
-        ) : null}
+        <Button type="button" variant="outline" onClick={cancel} disabled={isSubmitting}>
+          Cancel
+        </Button>
       </div>
     </form>
   );

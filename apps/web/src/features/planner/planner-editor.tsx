@@ -1,10 +1,10 @@
+import { EditorDialog } from "@repo/ui/components/editor-dialog";
 import type { Plan, PlannerWrite } from "@repo/schemas/planner";
 import { weekdayOf } from "@repo/domain/planner";
 import { Button } from "@repo/ui/components/button";
 import { RequestError } from "@/shared/http/request.types";
 
-const input =
-  "mt-1 block w-full min-w-0 rounded-lg border border-ink/30 bg-card px-3 py-2 font-normal";
+const input = "planner-input mt-2 block";
 const heading: Record<PlannerWrite["kind"], string> = {
   text: "Weekly plan",
   task: "One-off task",
@@ -30,7 +30,7 @@ function conflict(plan: Plan, w: PlannerWrite) {
       if (row)
         return {
           summary: [row.title, row.date, row.skipped ? "Skipped" : row.done ? "Done" : "Open"].join(
-            " · ",
+            ", ",
           ),
           revision: row.revision,
         };
@@ -42,7 +42,7 @@ function conflict(plan: Plan, w: PlannerWrite) {
         return {
           summary:
             s.titles.map((t) => t.date + " " + t.title).join(", ") +
-            (s.stop ? " · Stops " + s.stop : ""),
+            (s.stop ? ", stops " + s.stop : ""),
           revision: s.revision,
         };
     }
@@ -85,142 +85,146 @@ export function PlannerEditor({
     w.kind === "schedule" && template && template.start > today ? template.start : today;
   const automatic = quick;
   const invalid = isTitle && "title" in w.value && !w.value.title.trim();
+  const weeklyField =
+    w.kind === "text" &&
+    (w.value.focus !== undefined ? (
+      <label className="min-w-0">
+        Focus of the Week
+        <input
+          className={input}
+          maxLength={200}
+          value={w.value.focus}
+          onChange={(e) => setDraft({ ...w, value: { ...w.value, focus: e.target.value } })}
+        />
+      </label>
+    ) : (
+      <label className="min-w-0">
+        Weekly notes
+        <textarea
+          rows={5}
+          className={input}
+          maxLength={10000}
+          value={w.value.notes}
+          onChange={(e) => setDraft({ ...w, value: { ...w.value, notes: e.target.value } })}
+        />
+      </label>
+    ));
   return (
-    <form
-      className="grid min-w-0 gap-4 rounded-xl border border-primary/30 bg-card p-4 shadow-sm sm:p-6"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!busy && !stale && !invalid) save();
-      }}
+    <EditorDialog
+      titleId="planner-editor-title"
+      busy={busy}
+      dismiss={cancel}
+      title={
+        heading[w.kind] + (action === "stop" ? " (stop)" : action === "rename" ? " (rename)" : "")
+      }
     >
-      <h2 tabIndex={-1} ref={focusEditor} className="font-display text-2xl">
-        {heading[w.kind]}
-        {action === "stop" ? " · Stop" : action === "rename" ? " · Rename" : ""}
-      </h2>
-      {!quick && (
-        <fieldset disabled={busy} className="grid min-w-0 gap-4 sm:grid-cols-2">
-          {w.kind === "text" &&
-            (w.value.focus !== undefined ? (
-              <label className="sm:col-span-2">
-                Focus of the Week
+      <form
+        className="grid min-w-0 gap-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy && !stale && !invalid) save();
+        }}
+      >
+        {!quick && (
+          <fieldset disabled={busy} className="grid min-w-0 gap-4 text-sm font-medium">
+            {weeklyField}
+            {"title" in w.value && (
+              <label>
+                Title
+                <input
+                  required
+                  maxLength={200}
+                  className={input}
+                  value={w.value.title}
+                  onChange={(e) => {
+                    const title = e.target.value;
+                    if (w.kind === "task") setDraft({ ...w, value: { ...w.value, title } });
+                    if (w.kind === "create") setDraft({ ...w, value: { ...w.value, title } });
+                    if (w.kind === "occurrence" && w.value.action === "rename")
+                      setDraft({ ...w, value: { ...w.value, title } });
+                    if (w.kind === "schedule" && w.value.action === "rename")
+                      setDraft({ ...w, value: { ...w.value, title } });
+                  }}
+                />
+              </label>
+            )}
+            {selectedDate !== null && (
+              <label>
+                {w.kind === "task" ? "Date" : w.kind === "create" ? "First date" : "Effective date"}
                 <input
                   className={input}
-                  maxLength={200}
-                  value={w.value.focus}
-                  onChange={(e) => setDraft({ ...w, value: { ...w.value, focus: e.target.value } })}
+                  required
+                  type="date"
+                  value={selectedDate}
+                  min={w.kind === "task" ? undefined : start}
+                  onChange={(e) => {
+                    const date = e.target.value;
+                    if (w.kind === "task") setDraft({ ...w, value: { ...w.value, date } });
+                    if (w.kind === "create")
+                      setDraft({
+                        ...w,
+                        value: { ...w.value, start: date, weekday: date ? weekdayOf(date) : 1 },
+                      });
+                    if (w.kind === "schedule") setDraft({ ...w, value: { ...w.value, date } });
+                  }}
                 />
               </label>
+            )}
+            {w.kind === "create" && (
+              <p>Repeats every {weekdays[w.value.weekday - 1]} from the first date.</p>
+            )}
+            {w.kind === "schedule" && template && (
+              <p className="min-w-0">
+                Choose a {weekdays[template.weekday - 1]} covered by this template.{" "}
+                {action === "stop"
+                  ? "This date and later dates will lose skipped and untouched tasks. Completed and individually renamed tasks will remain as one-offs. Later schedule changes will be cancelled."
+                  : "Later scheduled titles still apply."}
+              </p>
+            )}
+            {invalid && "title" in w.value && w.value.title.length > 0 && (
+              <p role="alert">Enter a nonblank title.</p>
+            )}
+          </fieldset>
+        )}
+        {error && (
+          <div role="alert" className="whitespace-pre-wrap text-madder [overflow-wrap:anywhere]">
+            {stale ? (
+              <>
+                The plan changed. Review the latest saved value before continuing.
+                <p>{current?.summary ?? "This item is no longer available here."}</p>
+                {current && w.kind === "text" && current.revision !== w.value.revision && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setDraft({ ...w, value: { ...w.value, revision: current.revision } })
+                    }
+                  >
+                    Keep my draft
+                  </Button>
+                )}
+                {w.kind !== "text" && <p>Cancel and reopen the latest item to edit it.</p>}
+              </>
+            ) : error instanceof RequestError && error.status === 400 ? (
+              "Check the fields and scheduled dates."
             ) : (
-              <label className="sm:col-span-2">
-                Weekly notes
-                <textarea
-                  rows={5}
-                  className={input}
-                  maxLength={10000}
-                  value={w.value.notes}
-                  onChange={(e) => setDraft({ ...w, value: { ...w.value, notes: e.target.value } })}
-                />
-              </label>
-            ))}
-          {"title" in w.value && (
-            <label>
-              Title
-              <input
-                required
-                maxLength={200}
-                className={input}
-                value={w.value.title}
-                onChange={(e) => {
-                  const title = e.target.value;
-                  if (w.kind === "task") setDraft({ ...w, value: { ...w.value, title } });
-                  if (w.kind === "create") setDraft({ ...w, value: { ...w.value, title } });
-                  if (w.kind === "occurrence" && w.value.action === "rename")
-                    setDraft({ ...w, value: { ...w.value, title } });
-                  if (w.kind === "schedule" && w.value.action === "rename")
-                    setDraft({ ...w, value: { ...w.value, title } });
-                }}
-              />
-            </label>
-          )}
-          {selectedDate !== null && (
-            <label>
-              {w.kind === "task" ? "Date" : w.kind === "create" ? "First date" : "Effective date"}
-              <input
-                className={input}
-                required
-                type="date"
-                value={selectedDate}
-                min={w.kind === "task" ? undefined : start}
-                onChange={(e) => {
-                  const date = e.target.value;
-                  if (w.kind === "task") setDraft({ ...w, value: { ...w.value, date } });
-                  if (w.kind === "create")
-                    setDraft({
-                      ...w,
-                      value: { ...w.value, start: date, weekday: date ? weekdayOf(date) : 1 },
-                    });
-                  if (w.kind === "schedule") setDraft({ ...w, value: { ...w.value, date } });
-                }}
-              />
-            </label>
-          )}
-          {w.kind === "create" && (
-            <p>Repeats every {weekdays[w.value.weekday - 1]} from the first date.</p>
-          )}
-          {w.kind === "schedule" && template && (
-            <p className="sm:col-span-2">
-              Choose a {weekdays[template.weekday - 1]} covered by this template.{" "}
-              {action === "stop"
-                ? "This date and later dates will lose skipped and untouched tasks. Completed and individually renamed tasks will remain as one-offs. Later schedule changes will be cancelled."
-                : "Later scheduled titles still apply."}
-            </p>
-          )}
-          {invalid && "title" in w.value && w.value.title.length > 0 && (
-            <p role="alert">Enter a nonblank title.</p>
-          )}
-        </fieldset>
-      )}
-      {error && (
-        <div role="alert" className="whitespace-pre-wrap text-madder [overflow-wrap:anywhere]">
-          {stale ? (
-            <>
-              The plan changed. Review the latest saved value before continuing.
-              <p>{current?.summary ?? "This item is no longer available here."}</p>
-              {current && w.kind === "text" && current.revision !== w.value.revision && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    setDraft({ ...w, value: { ...w.value, revision: current.revision } })
-                  }
-                >
-                  Keep my draft
-                </Button>
-              )}
-              {w.kind !== "text" && <p>Cancel and reopen the latest item to edit it.</p>}
-            </>
-          ) : error instanceof RequestError && error.status === 400 ? (
-            "Check the fields and scheduled dates."
-          ) : (
-            "Could not save. Check the details and try again."
-          )}
+              "Could not save. Check the details and try again."
+            )}
+          </div>
+        )}
+        <div className="flex flex-row-reverse flex-wrap gap-2">
+          <Button disabled={busy || invalid || stale} type="submit">
+            {busy ? "Saving…" : automatic ? "Retry" : "Save"}
+          </Button>
+          <Button variant="outline" type="button" disabled={busy} onClick={cancel}>
+            Cancel
+          </Button>
         </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || invalid || stale} type="submit">
-          {busy ? "Saving…" : automatic ? "Retry" : "Save"}
-        </Button>
-        <Button variant="outline" type="button" disabled={busy} onClick={cancel}>
-          Cancel
-        </Button>
-      </div>
-    </form>
+      </form>
+    </EditorDialog>
   );
 }
 
-function focusEditor(el: HTMLHeadingElement | null) {
-  el?.focus();
-}
 export const weekdays = [
   "Monday",
   "Tuesday",

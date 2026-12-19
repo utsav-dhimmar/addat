@@ -48,19 +48,19 @@ export function HabitSettings({
   return (
     <div className="flex flex-col gap-5">
       <div
-        className={`flex flex-wrap items-start gap-x-12 gap-y-5 ${habit.type === "quantity" ? "justify-between" : ""}`}
+        className={`flex flex-wrap items-start gap-x-6 gap-y-4 ${habit.type === "quantity" ? "justify-between" : ""}`}
       >
         {habit.type === "quantity" ? (
           <form noValidate className="flex flex-col gap-3" onSubmit={submit}>
-            <div className="flex flex-wrap items-center gap-2">
-              <Field className="w-32" data-invalid={invalid}>
+            <div className="flex flex-wrap items-end gap-2">
+              <Field className="min-w-24 flex-1" data-invalid={invalid}>
                 <FieldLabel htmlFor={id}>New target</FieldLabel>
                 <Input
                   id={id}
                   type="number"
                   inputMode="decimal"
                   step="any"
-                  className="font-mono tabular-nums"
+                  className="tabular-nums"
                   value={target ?? current ?? ""}
                   onChange={(event) => {
                     setTarget(event.currentTarget.value);
@@ -74,7 +74,7 @@ export function HabitSettings({
               <Button
                 variant="outline"
                 type="submit"
-                className="mt-6"
+
                 disabled={mutation.isPending}
               >
                 Change target
@@ -95,7 +95,7 @@ export function HabitSettings({
           </form>
         ) : null}
         <div className="flex flex-col gap-2">
-          <p className="eyebrow text-muted-foreground">Retire</p>
+          <p className="text-sm text-muted-foreground">Retire</p>
           <Button
             variant="outline"
             disabled={mutation.isPending}

@@ -15,8 +15,8 @@ import { useHabitProgressHistory, useHabitRollover } from "@/features/habits/hab
 function StreakFigure({ label, count }: { label: string; count: number }) {
   return (
     <div role="group" aria-label={label} className="flex flex-col gap-1.5">
-      <dt className="eyebrow text-muted-foreground">{label}</dt>
-      <dd className="font-display text-[2.5rem] leading-none tabular-nums">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="text-3xl font-semibold leading-none tabular-nums">
         {count}
         <span className="ml-1.5 font-sans text-sm text-muted-foreground">
           {count === 1 ? "day" : "days"}

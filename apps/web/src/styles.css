@@ -1,226 +1,72 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
+ * paper: #fdfdfc · accent: #35449c · display: Instrument Sans · body: Instrument Sans
+ * nav: persistent sidebar and compact menu · signature: live year dial · states: loading, empty, error, signed out, full
+ * axes: light/grotesk-sans/chromatic-indigo · posture: app · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H5 E4 S5 R4 V4 · weakest: R, removed rail numbering, texture and entrance choreography */
+/* Hallmark · dismissed F18 · shadcn data-slot marks controls, labels, status badges and progress bars with intrinsic sizes. None are image slots. */
 @import "tailwindcss";
 @import "@repo/ui/globals.css";
-/* Brand typefaces, self-hosted: the masthead, the UI sans and the ledger mono. */
-@import "@fontsource/rozha-one";
 @import "@fontsource-variable/instrument-sans";
-@import "@fontsource/ibm-plex-mono/400.css";
-@import "@fontsource/ibm-plex-mono/500.css";
+@import "./tokens.css";
+@import "./base.css";
 
 @source "../../../packages/ui/src";
 
-@theme {
-  --font-display: "Rozha One", "Iowan Old Style", Georgia, serif;
-  --font-sans: "Instrument Sans Variable", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-}
-
-/*
- * Indigo ink on unbleached khadi, with marigold stamps.
- * Raw inks live here; the semantic shadcn tokens below and the `bg-desk`,
- * `text-marigold`, … utilities are both mixed from them.
- */
-:root {
-  --desk: oklch(0.3 0.115 272);
-  --desk-raised: oklch(0.345 0.115 272);
-  --ink: oklch(0.265 0.055 276);
-  --khadi: oklch(0.945 0.014 88);
-  --marigold: oklch(0.8 0.165 78);
-  --neel: oklch(0.925 0.032 272);
-  --madder: oklch(0.5 0.165 30);
-  /* Paper grain: one tile of speckle in each ink, drawn without an image request.
-     Alpha is noise × 0.055, so the wash stays under 6% and never lowers text
-     contrast below the margins recorded with the semantic tokens below. */
-  --grain-ink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.12 0 0 0 0 0.13 0 0 0 0 0.27 0.055 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-  --grain-khadi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.975 0 0 0 0 0.94 0 0 0 0 0.88 0.06 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-  --weave: repeating-linear-gradient(135deg, oklch(0.975 0.014 88 / 4%) 0 1px, transparent 1px 6px);
-
-  /* Semantic tokens. Every text pairing clears WCAG AA: body ink on khadi is
-     13.2:1 and the faintest secondary text (muted on the neel wash) is 5.0:1. */
-  color-scheme: light;
-  --background: var(--khadi);
-  --foreground: var(--ink);
-  --card: oklch(0.972 0.009 88);
-  --card-foreground: var(--foreground);
-  --popover: oklch(0.982 0.009 88);
-  --popover-foreground: var(--foreground);
-  --primary: oklch(0.4 0.125 272);
-  --primary-foreground: oklch(0.975 0.014 88);
-  --secondary: oklch(0.9 0.018 86);
-  --secondary-foreground: var(--foreground);
-  --muted: oklch(0.9 0.018 86);
-  --muted-foreground: oklch(0.49 0.038 276);
-  --accent: var(--neel);
-  --accent-foreground: oklch(0.33 0.09 272);
-  --destructive: var(--madder);
-  --border: oklch(0.855 0.022 86);
-  --input: oklch(0.6 0.03 276);
-  --ring: var(--primary);
-  --focus-ring: var(--primary);
-  --sidebar: var(--desk);
-  --sidebar-foreground: oklch(0.975 0.014 88);
-  --sidebar-primary: var(--marigold);
-  --sidebar-primary-foreground: var(--foreground);
-  --sidebar-accent: var(--desk-raised);
-  --sidebar-accent-foreground: var(--sidebar-foreground);
-  --sidebar-border: oklch(0.975 0.014 88 / 16%);
-  --sidebar-ring: var(--marigold);
-  --radius: 0.625rem;
-}
-
-@theme inline {
-  --color-desk: var(--desk);
-  --color-desk-raised: var(--desk-raised);
-  --color-ink: var(--ink);
-  --color-khadi: var(--khadi);
-  --color-marigold: var(--marigold);
-  --color-neel: var(--neel);
-  --color-madder: var(--madder);
-}
-
-@layer base {
-  html {
-    /* Rozha One and Plex Mono ship one weight each; never let the browser fake another. */
-    font-synthesis-weight: none;
-    -webkit-text-size-adjust: 100%;
-  }
-  :focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-  main:focus-visible {
-    /* Keeps the route-focus ring inside the sheet instead of under the rail. */
-    outline-offset: -3px;
-  }
-  ::selection {
-    background: var(--marigold);
-    color: var(--ink);
-  }
-}
-
 @layer components {
-  /* ── Surfaces ─────────────────────────────────────────────────────────── */
-
-  /* The indigo desk: rail, bands and medallions. Focus turns marigold here. */
-  .desk {
-    color: var(--sidebar-foreground);
-    background-color: var(--desk);
-    background-image: var(--weave), var(--grain-khadi);
-    --focus-ring: var(--marigold);
-    --ring: var(--marigold);
-    --muted-foreground: oklch(0.87 0.03 88);
-  }
-
-  /* The khadi sheet: a page laid on the desk. */
-  .sheet {
-    position: relative;
-    isolation: isolate;
-    background-color: var(--background);
-    background-image: var(--grain-ink);
-  }
-  @media (width >= 64rem) {
-    .sheet {
-      border-top-left-radius: 2.5rem;
-      box-shadow: -22px 0 44px -22px oklch(0.1 0.04 276 / 70%);
-    }
-  }
-
-  /* A struck indigo coin that carries the year dial. */
-  .medallion {
-    position: relative;
-    display: grid;
-    place-items: center;
-    aspect-ratio: 1;
-    border-radius: 999px;
-    color: var(--sidebar-foreground);
-    background-color: var(--desk);
-    background-image:
-      radial-gradient(circle at 34% 26%, oklch(0.43 0.14 272) 0%, transparent 58%), var(--weave);
-    box-shadow:
-      inset 0 0 0 1px oklch(0.975 0.014 88 / 14%),
-      inset 0 -14px 34px oklch(0.17 0.08 272 / 45%),
-      0 34px 64px -28px oklch(0.2 0.09 272 / 65%);
-    --focus-ring: var(--marigold);
-    --ring: var(--marigold);
-  }
-
-  /* Card lift. Tailwind composes box-shadow from --tw-shadow, so setting the
-     variable adds depth beneath a card's ring instead of replacing it. */
-  [data-slot="card"] {
-    --tw-shadow:
-      0 1px 0 oklch(0.265 0.055 276 / 5%), 0 16px 32px -22px oklch(0.265 0.055 276 / 45%);
-    background-image: var(--grain-ink);
-  }
-
-  /* ── Type voices ──────────────────────────────────────────────────────── */
-
-  /* Ledger captions: tracked mono caps for eyebrows, meta and dates. */
-  .eyebrow {
-    font-family: var(--font-mono);
-    font-size: 0.6875rem;
-    font-weight: 500;
-    line-height: 1.45;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-
-  /* Field captions (mono, tracked, small caps) are styled at the source in the
-     shared Label component: Tailwind's utility layer always beats rules here. */
-
-  .ledger > li + li {
-    border-top: 1px solid var(--border);
-  }
-
-  /* ── Controls ─────────────────────────────────────────────────────────── */
-
-  /* A native select, restyled: semantic platform behaviour, a drawn chevron. */
-  .field-select {
-    height: 2.5rem;
+  .field-select,
+  .planner-input {
     width: 100%;
     min-width: 0;
-    padding: 0 2.5rem 0 0.875rem;
-    appearance: none;
+    height: 2.5rem;
+    padding-inline: var(--space-sm);
     border: 1px solid var(--input);
     border-radius: var(--radius);
     background-color: var(--card);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 6l4.5 4.5L12.5 6' stroke='%231e2240' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 0.875rem center;
-    background-size: 0.9rem;
-    font: inherit;
-    font-size: 0.875rem;
     color: var(--foreground);
-    cursor: pointer;
-    transition:
-      border-color 0.15s,
-      box-shadow 0.15s;
+    font-size: 0.875rem;
+    font-weight: 400;
   }
-  .field-select:hover {
+  textarea.planner-input {
+    height: auto;
+    padding-block: var(--space-sm);
+  }
+  .field-select:hover,
+  .planner-input:hover {
     border-color: var(--foreground);
-  }
-  .field-select:focus-visible {
-    border-color: var(--ring);
-    outline: none;
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 30%, transparent);
-  }
-  .field-select:disabled {
-    cursor: default;
-    opacity: 0.5;
   }
   .field-select[aria-invalid="true"] {
     border-color: var(--destructive);
   }
-
-  /* Filled buttons read as key caps: a lit top edge and a shadowed base that
-     flatten on press. */
-  [data-slot="button"][data-variant="default"] {
-    box-shadow:
-      inset 0 -2px 0 oklch(0.2 0.06 276 / 35%),
-      inset 0 1px 0 oklch(1 0 0 / 16%);
+  .ledger > li + li {
+    border-top: 1px solid var(--border);
   }
-  [data-slot="button"][data-variant="default"]:active {
-    box-shadow: none;
+  .editor {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(30rem, 100% - 2rem);
+    max-height: min(90dvh, 44rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-lg);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border-radius: calc(2 * var(--radius));
+    box-shadow: var(--dialog-shadow);
   }
-
+  .editor::backdrop {
+    background: var(--overlay);
+  }
+  @media (width < 40rem) {
+    .editor {
+      inset: auto 0 0;
+      width: 100%;
+      max-width: 100%;
+      padding: var(--space-md);
+      padding-bottom: max(var(--space-lg), env(safe-area-inset-bottom));
+      border-radius: var(--space-md) var(--space-md) 0 0;
+    }
+  }
   /* The colour picker becomes a round swatch rather than a system chip. */
   input[type="color"][data-slot="input"] {
     cursor: pointer;
@@ -237,22 +83,15 @@
     border-radius: 999px;
   }
 
-  /* ── Habit stamps ─────────────────────────────────────────────────────── */
-
-  /* One shape, three states: an empty ring, an inked ring, a marigold stamp. */
   .stamp {
     display: grid;
     flex: none;
     place-items: center;
-    width: 2.5rem;
-    height: 2.5rem;
+    width: 2rem;
+    height: 2rem;
     border: 1.5px dashed var(--input);
-    border-radius: 999px;
+    border-radius: 50%;
     color: var(--muted-foreground);
-    transition:
-      background-color 0.25s,
-      border-color 0.25s,
-      color 0.25s;
   }
   .stamp[data-state="incomplete"] {
     border-style: solid;
@@ -260,21 +99,17 @@
     color: var(--primary);
   }
   .stamp[data-state="complete"] {
-    border-color: transparent;
-    color: var(--ink);
-    background-color: var(--marigold);
-    box-shadow: inset 0 -2px 0 oklch(0.265 0.055 276 / 18%);
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
-
-  /* ── Habit heatmap ───────────────────────────────────────────────────── */
-
   /* Weeks run across as columns from Monday, after a weekday-label column. A
      wide container fits the whole year; a narrow sheet keeps its cells large
      enough to touch and scrolls the grid sideways instead. */
   .heat-grid {
     display: grid;
     grid-template-columns: 2.25rem repeat(var(--heat-weeks), minmax(0, 1fr));
-    gap: 0.1875rem;
+    gap: 4px;
   }
   @container (width < 40rem) {
     .heat-grid {
@@ -290,145 +125,21 @@
     border-radius: 0.1875rem;
   }
   .heat-cell[data-state="complete"] {
-    background-color: var(--marigold);
-    box-shadow: inset 0 -2px 0 oklch(0.265 0.055 276 / 18%);
+    background-color: var(--primary);
   }
   .heat-cell[data-state="incomplete"] {
     border: 1.5px solid var(--primary);
-    background-image: repeating-linear-gradient(
-      135deg,
-      oklch(0.4 0.125 272 / 45%) 0 1px,
-      transparent 1px 4px
-    );
+    background-image: repeating-linear-gradient(135deg, var(--input) 0 1px, transparent 1px 4px);
   }
   .heat-cell[data-state="missing"] {
     border: 1px dashed var(--input);
   }
   .heat-cell[data-state="ineligible"] {
-    background-image: radial-gradient(circle, oklch(0.6 0.03 276 / 65%) 0 1px, transparent 1.6px);
+    background-image: radial-gradient(circle, var(--input) 0 1px, transparent 1.6px);
   }
   /* The inspected day keeps a ring after touch and pointer leave it. */
   .heat-cell[data-inspected="true"] {
     outline: 2px solid var(--primary);
     outline-offset: 1px;
-  }
-
-  /* ── Compact menu ─────────────────────────────────────────────────────── */
-
-  /* Below the desktop breakpoint the rail drops in under the header as a
-     full-height indigo sheet. On desktop the same element sits in the rail. */
-  @media (width < 64rem) {
-    [data-slot="navigation"][data-open="true"] {
-      position: fixed;
-      inset: 4rem 0 0;
-      z-index: 40;
-      overflow-y: auto;
-      padding: 0.75rem 1rem 2rem;
-      background-color: var(--desk);
-      background-image: var(--weave), var(--grain-khadi);
-    }
-  }
-
-  /* ── Year dial ────────────────────────────────────────────────────────── */
-
-  /* The centre numeral counts up from 1 through a registered custom property,
-     so the count is pure CSS and needs no animation library. */
-  .dial-count::before {
-    counter-reset: dial var(--dial-value);
-    content: counter(dial);
-  }
-
-  /* ── Motion ───────────────────────────────────────────────────────────── */
-
-  @media (prefers-reduced-motion: no-preference) {
-    .reveal {
-      animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-      animation-delay: calc(var(--i, 0) * 70ms);
-    }
-    .dial-ring {
-      animation: dial-turn 1.3s cubic-bezier(0.16, 1, 0.3, 1) both;
-      transform-box: view-box;
-      transform-origin: 50% 50%;
-    }
-    .dial-today {
-      animation: dial-pop 0.6s cubic-bezier(0.2, 1.4, 0.4, 1) 0.5s both;
-      transform-box: fill-box;
-      transform-origin: center;
-    }
-    .dial-count {
-      animation: dial-count 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-    }
-    .stamp[data-state="complete"] {
-      animation: stamp-in 0.5s cubic-bezier(0.2, 1.3, 0.4, 1) both;
-    }
-    @media (width < 64rem) {
-      [data-slot="navigation"][data-open="true"] {
-        animation: menu-drop 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-      }
-      [data-slot="navigation"][data-open="true"] [data-slot="nav-item"] {
-        animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-      }
-      [data-slot="navigation"][data-open="true"] > :nth-child(2) [data-slot="nav-item"] {
-        animation-delay: 40ms;
-      }
-      [data-slot="navigation"][data-open="true"] > :nth-child(3) [data-slot="nav-item"] {
-        animation-delay: 80ms;
-      }
-      [data-slot="navigation"][data-open="true"] > :nth-child(4) [data-slot="nav-item"] {
-        animation-delay: 120ms;
-      }
-      [data-slot="navigation"][data-open="true"] > :nth-child(5) [data-slot="nav-item"] {
-        animation-delay: 160ms;
-      }
-      [data-slot="navigation"][data-open="true"] > :nth-child(6) [data-slot="nav-item"] {
-        animation-delay: 200ms;
-      }
-    }
-  }
-}
-
-/* Registers the counter's custom property so it can interpolate as an integer. */
-@property --dial-value {
-  syntax: "<integer>";
-  inherits: true;
-  initial-value: 0;
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
-@keyframes dial-turn {
-  from {
-    opacity: 0;
-    transform: rotate(-30deg);
-  }
-}
-@keyframes dial-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.3);
-  }
-}
-@keyframes dial-count {
-  from {
-    --dial-value: 0;
-  }
-}
-@keyframes stamp-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.55) rotate(-16deg);
-  }
-  70% {
-    transform: scale(1.08) rotate(2deg);
-  }
-}
-@keyframes menu-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
   }
 }

@@ -10,30 +10,25 @@ import { useLocalDay } from "@/shared/local-day";
 import type { LocalDay } from "@/shared/local-day";
 import { yearProgress } from "@/shared/year-progress";
 
-/** The desk's footer: where today sits in the year. Desktop only; the sheet has its own copy. */
 function RailFoot({ day }: { day: LocalDay }) {
   const year = yearProgress(day.year, day.month, day.day);
   const week = isoWeek(day.iso).weekNumber;
   return (
-    <div className="flex items-center gap-3 border-t border-sidebar-border pt-5">
-      <YearDial day={day} detail="mark" className="w-14 shrink-0" />
-      <p className="eyebrow text-muted-foreground">
+    <div className="flex items-center gap-3 border-t border-sidebar-border px-2 pt-5">
+      <YearDial day={day} detail="mark" className="w-10 shrink-0 text-primary" />
+      <p className="text-sm text-muted-foreground">
         <span className="block text-sidebar-foreground">
           Day {year.dayOfYear} / {year.daysInYear}
         </span>
         <span className="block">
-          W{week} · {year.year}
+          Week {week}, {year.year}
         </span>
       </p>
     </div>
   );
 }
 
-/**
- * The application shell: an indigo desk that holds the rail, and the khadi
- * sheet where every route renders. It keeps the main focus target mounted
- * across route and access changes.
- */
+/** Persist the main focus target across route and access changes. */
 export function AppShell() {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -41,7 +36,7 @@ export function AppShell() {
   const day = useLocalDay();
   return (
     <div
-      className="min-h-dvh bg-desk lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]"
+      className="mx-auto min-h-dvh max-w-(--container) lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]"
       onKeyDown={(event) => {
         if (open && event.key === "Escape") {
           setOpen(false);
@@ -49,25 +44,23 @@ export function AppShell() {
         }
       }}
     >
-      <header className="desk sticky top-0 z-40 lg:h-dvh lg:overflow-y-auto">
-        <div className="flex min-h-16 flex-col px-4 sm:px-5 lg:h-full lg:py-7">
+      <header className="sticky top-0 z-40 border-b border-sidebar-border bg-sidebar text-sidebar-foreground lg:h-dvh lg:overflow-y-auto lg:border-r lg:border-b-0">
+        <div className="flex min-h-16 flex-col px-4 lg:h-full lg:py-7">
           <div className="flex h-16 items-center justify-between gap-3 lg:h-auto lg:pb-1">
             <Link
               to="/"
               aria-label="Addat"
-              className="flex items-center gap-3 rounded-xl outline-none"
+              onClick={() => setOpen(false)}
+              className="flex items-center min-h-11 gap-2 rounded-lg text-desk lg:px-2"
             >
               <BrandMark className="size-9 shrink-0 sm:size-10" />
-              <span className="flex flex-col gap-1.5">
-                <span className="font-display text-[1.75rem] leading-none">Addat</span>
-                <span className="eyebrow text-muted-foreground">Habit ledger</span>
-              </span>
+              <span className="text-2xl font-bold tracking-tight">Addat</span>
             </Link>
             <Button
               ref={trigger}
               variant="outline"
               type="button"
-              className="border-khadi/25 bg-transparent text-sidebar-foreground hover:border-khadi/40 hover:bg-sidebar-accent hover:text-sidebar-foreground aria-expanded:bg-sidebar-accent aria-expanded:text-sidebar-foreground lg:hidden"
+              className="lg:hidden"
               aria-expanded={open}
               aria-controls="navigation"
               onClick={() => setOpen(!open)}
@@ -88,14 +81,8 @@ export function AppShell() {
           </div>
         </div>
       </header>
-      <main
-        ref={main}
-        tabIndex={-1}
-        // Below the desktop breakpoint the sheet must fill the viewport under the
-        // 4rem header, or short routes leave the desk showing beneath them.
-        className="sheet min-h-[calc(100dvh-4rem)] min-w-0 flex-1 wrap-anywhere lg:min-h-0 lg:rounded-tl-[2.5rem]"
-      >
-        <div className="mx-auto w-full max-w-[76rem] px-4 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12 xl:px-14 xl:py-14">
+      <main ref={main} tabIndex={-1} className="min-w-0 wrap-anywhere">
+        <div className="mx-auto w-full max-w-[72rem] px-4 py-6 sm:px-8 sm:py-10 xl:px-12 xl:py-12">
           <Outlet />
         </div>
       </main>

@@ -8,10 +8,8 @@ import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
 import { BrandMark } from "@/layout/brand";
 import { PageHeader } from "@/layout/page-header";
-import { YearDial } from "@/layout/year-dial";
 import type { AccessState, VerifiedSession } from "@/features/auth/auth.types";
 import { usePlannerAuth } from "@/features/auth/use-planner-auth";
-import { useLocalDay } from "@/shared/local-day";
 
 const VerifiedSessionContext = createContext<VerifiedSession | undefined>(undefined);
 
@@ -36,19 +34,19 @@ function GoogleMark() {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="size-[18px]" data-icon="inline-start">
       <path
-        fill="#4285F4"
+        fill="var(--google-blue)"
         d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
       />
       <path
-        fill="#34A853"
+        fill="var(--google-green)"
         d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"
       />
       <path
-        fill="#FBBC05"
+        fill="var(--google-yellow)"
         d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.06H2.18A11 11 0 0 0 1 12c0 1.77.43 3.45 1.18 4.94l3.66-2.84z"
       />
       <path
-        fill="#EA4335"
+        fill="var(--google-red)"
         d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1A11 11 0 0 0 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
       />
     </svg>
@@ -67,21 +65,15 @@ export function AccessStateView({
   onSignIn: () => void;
   onSignOut: () => void;
 }) {
-  const day = useLocalDay();
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col justify-center py-[6vh] lg:py-[10vh]">
-      <Card className="reveal overflow-hidden rounded-2xl pt-0">
-        <div className="desk flex items-center justify-between px-6 py-5 sm:px-7">
-          <p className="flex items-center gap-3">
-            <BrandMark className="size-10" />
-            <span className="flex flex-col gap-1.5">
-              <span className="font-display text-2xl leading-none">Addat</span>
-              <span className="eyebrow text-muted-foreground">Private workspace</span>
-            </span>
-          </p>
-          <YearDial day={day} detail="mark" className="w-14" />
-        </div>
-        <CardHeader className="gap-4 pt-7 sm:px-7">
+    <div className="mx-auto flex w-full max-w-md flex-col justify-center py-8 sm:py-20">
+      <Card className="gap-5 p-6 sm:p-8">
+        <CardHeader className="gap-6 p-0">
+          <div className="flex items-center gap-2 text-desk">
+            <BrandMark className="size-9" />
+            <span className="text-lg font-semibold">Addat</span>
+            <span className="ml-auto text-sm text-muted-foreground">Private workspace</span>
+          </div>
           <PageHeader
             title={titles[view.state]}
             description={
@@ -91,13 +83,13 @@ export function AccessStateView({
             }
           />
         </CardHeader>
-        <CardContent className="flex flex-col items-start gap-4 pb-7 sm:px-7">
+        <CardContent className="flex flex-col items-start gap-4 p-0">
           {view.state === "loading" ? (
             <>
               <p role="status" className="flex items-center gap-2 text-muted-foreground">
                 <Spinner aria-hidden="true" /> Checking your session…
               </p>
-              <Skeleton aria-hidden="true" className="h-12 w-full rounded-full" />
+              <Skeleton aria-hidden="true" className="h-12 w-full rounded-lg" />
             </>
           ) : null}
           {view.state === "denied" ? (
@@ -149,18 +141,18 @@ function SessionBar({
 }) {
   const identity = session.session.email ?? session.session.uid;
   return (
-    <div className="reveal mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b pb-3">
       {/* An address is shown as typed, so this caption keeps its letter case. */}
-      <p className="eyebrow flex items-center gap-2.5 tracking-[0.04em] text-muted-foreground normal-case">
+      <p className="text-sm flex items-center gap-2.5 min-w-0 flex-1 text-muted-foreground">
         <span
           aria-hidden="true"
-          className="grid size-6 shrink-0 place-items-center rounded-full bg-marigold font-sans text-xs font-semibold tracking-normal text-ink"
+          className="hidden size-6 sm:grid shrink-0 place-items-center rounded-full bg-neel text-xs font-semibold text-desk"
         >
           {identity.charAt(0).toUpperCase()}
         </span>
         Signed in as {identity}
       </p>
-      <Button variant="outline" size="sm" disabled={busy} onClick={onSignOut}>
+      <Button variant="ghost" size="sm" disabled={busy} onClick={onSignOut}>
         <LogOut data-icon="inline-start" aria-hidden="true" />
         Sign out
       </Button>

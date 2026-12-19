@@ -1,0 +1,12 @@
+{
+  "scanned": "2026-12-19",
+  "findings": {
+    "fonts": "Rozha One, Instrument Sans, IBM Plex Mono (apps/web/src/styles.css:3)",
+    "palette": "indigo and marigold (styles.css:21)",
+    "motion": "CSS (styles.css:331)",
+    "spacing": "Tailwind v4 (styles.css:1)",
+    "framework": "React SPA with TanStack Router and Query (main.tsx:17)"
+  },
+  "preserve": ["mark", "indigo", "marigold", "sidebar", "routes", "handlers"],
+  "introduce": ["one sans", "dialogs", "responsive lists"]
+}

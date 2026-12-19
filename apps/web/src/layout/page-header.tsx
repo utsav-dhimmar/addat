@@ -2,7 +2,7 @@ import { cn } from "@repo/ui/lib/utils";
 
 type PageHeaderProps = {
   title: string;
-  /** A short ledger caption above the title, e.g. the view's purpose. */
+  /** Optional context displayed alongside the title. */
   eyebrow?: string | undefined;
   description?: string | undefined;
   className?: string | undefined;
@@ -14,16 +14,11 @@ type PageHeaderProps = {
  */
 export function PageHeader({ title, eyebrow, description, className }: PageHeaderProps) {
   return (
-    <header className={cn("reveal flex flex-col gap-3", className)}>
-      {eyebrow ? (
-        <p className="eyebrow flex items-center gap-2.5 text-primary">
-          <span aria-hidden="true" className="h-[3px] w-5 rounded-full bg-marigold" />
-          {eyebrow}
-        </p>
-      ) : null}
-      <h1 className="font-display text-[2.75rem] leading-[1.02] tracking-tight text-ink sm:text-6xl">
-        {title}
-      </h1>
+    <header className={cn("flex min-w-0 flex-col gap-2", className)}>
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h1>{title}</h1>
+        {eyebrow ? <span className="text-sm text-muted-foreground">{eyebrow}</span> : null}
+      </div>
       {description ? (
         <p className="max-w-[58ch] text-base leading-relaxed text-muted-foreground">
           {description}

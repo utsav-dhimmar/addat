@@ -1,18 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  Activity,
-  ArrowRight,
-  ArrowUpRight,
-  CalendarDays,
-  CircleCheckBig,
-  Info,
-  Tags,
-} from "lucide-react";
+import { Activity, ChevronRight, CalendarDays, CircleCheckBig, Info, Tags } from "lucide-react";
 import { isoWeek } from "@repo/domain/iso-week";
 import { Badge } from "@repo/ui/components/badge";
 import { buttonVariants } from "@repo/ui/components/button";
 import { cn } from "@repo/ui/lib/utils";
-import { stagger } from "@/layout/motion";
 import { YearDial } from "@/layout/year-dial";
 import { useLocalDay } from "@/shared/local-day";
 import { yearProgress } from "@/shared/year-progress";
@@ -59,106 +50,84 @@ function HomePage() {
   return (
     <section>
       <h1 className="sr-only">Addat Home</h1>
-      <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:gap-12 xl:grid-cols-[minmax(0,1fr)_minmax(0,29rem)] xl:gap-16">
-        <div className="flex flex-col items-start">
-          <p className="eyebrow reveal text-muted-foreground">
-            {dateLabel} · Week {week} · Day {year.dayOfYear} / {year.daysInYear}
-          </p>
-          <h2 className="reveal mt-5 font-display text-[clamp(3rem,9vw,4.5rem)] leading-[0.94] tracking-[-0.01em] text-ink lg:text-[clamp(3.5rem,5.6vw,6.5rem)]">
-            One day
-            <br />
-            at a <span className="text-primary">time.</span>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2 sm:mb-7">
+        <time dateTime={day.iso} className="text-xl font-semibold tracking-tight sm:text-3xl">
+          {dateLabel}
+        </time>
+        <div className="flex gap-3 text-sm text-muted-foreground">
+          <span>Week {week}</span>
+          <span className="border-l pl-3">
+            Day {year.dayOfYear} / {year.daysInYear}
+          </span>
+        </div>
+      </div>
+      <div className="grid items-center gap-4 rounded-2xl bg-desk p-6 text-primary-foreground sm:grid-cols-[minmax(0,1fr)_minmax(0,38%)] sm:px-8 lg:px-10">
+        <div>
+          <h2 className="text-[1.75rem] font-semibold leading-tight tracking-tight sm:text-4xl">
+            One day at a time.
           </h2>
-          <p
-            className="reveal mt-6 max-w-[42ch] text-lg leading-relaxed text-muted-foreground"
-            style={stagger(1)}
-          >
+          <p className="mt-3 max-w-[46ch] leading-relaxed text-primary-foreground/85">
             A private yearly ledger for your habits. Record today, correct an earlier day and keep
             the whole year in view.
           </p>
           <Link
             to="/habits"
             data-slot="button"
-            className={cn(buttonVariants({ size: "lg" }), "reveal mt-8")}
-            style={stagger(3)}
+            className={cn(
+              buttonVariants({ size: "lg" }),
+              "mt-6 bg-marigold text-ink hover:bg-marigold/90 focus-visible:outline-primary-foreground",
+            )}
           >
-            Track habits
-            <ArrowRight data-icon="inline-end" aria-hidden="true" />
+            <CircleCheckBig aria-hidden="true" /> Track habits
           </Link>
         </div>
-        <div
-          className="reveal mx-auto w-full max-w-[20rem] sm:max-w-[24rem] lg:max-w-none"
-          style={stagger(2)}
-        >
-          <div className="medallion p-4 sm:p-6">
-            <YearDial day={day} />
-          </div>
-        </div>
+        <YearDial day={day} className="mx-auto hidden max-w-72 sm:block" />
       </div>
-
-      <section className="mt-14 lg:mt-20" aria-labelledby="workspace-heading">
-        <h2 id="workspace-heading" className="eyebrow reveal text-muted-foreground">
-          Your workspace
-        </h2>
-        <ol className="mt-3 border-b border-border">
-          {destinations.map(({ to, name, description, icon: Icon, soon }, index) => (
-            <li key={to} className="reveal border-t border-border" style={stagger(4 + index)}>
+      <section className="mt-8 sm:mt-10" aria-labelledby="workspace-heading">
+        <h2 id="workspace-heading">Your workspace</h2>
+        <ol className="ledger mt-3 border-y">
+          {destinations.map(({ to, name, description, icon: Icon, soon }) => (
+            <li key={to}>
               <Link
                 to={to}
-                className="group grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-xl py-5 outline-none sm:grid-cols-[2.5rem_auto_minmax(0,1fr)_auto] sm:gap-x-5 sm:py-7"
+                className="group flex min-w-0 items-center gap-4 rounded-lg py-4 hover:bg-muted sm:px-4 sm:py-5"
               >
-                <span
-                  aria-hidden="true"
-                  className="eyebrow self-start pt-2 text-muted-foreground transition-colors group-hover:text-primary"
-                >
-                  0{index + 1}
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="hidden size-12 place-items-center rounded-xl bg-secondary text-ink transition-colors group-hover:bg-primary group-hover:text-primary-foreground sm:grid"
-                >
-                  <Icon className="size-5" strokeWidth={1.8} />
-                </span>
-                {/* Block elements keep a space between name and description in the
-                    accessible name, whether or not a stylesheet has loaded. */}
-                <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="font-display text-[2rem] leading-none transition-colors group-hover:text-primary sm:text-[2.5rem]">
-                      {name}
-                    </span>
+                <Icon className="size-5 shrink-0 text-primary" aria-hidden="true" />
+                <div className="min-w-0 flex-1 sm:grid sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center">
+                  <p className="font-semibold">
+                    {name}
                     {soon ? (
-                      <Badge aria-hidden="true" variant="outline">
+                      <Badge variant="outline" aria-hidden="true">
                         Coming soon
                       </Badge>
                     ) : null}
                   </p>
-                  <p className="mt-2 max-w-[52ch] text-[0.95rem] leading-relaxed text-muted-foreground">
-                    {description}
-                  </p>
+                  <p className="text-sm text-muted-foreground sm:text-base">{description}</p>
                 </div>
-                <span
+                <ChevronRight
+                  className="size-5 shrink-0 text-muted-foreground group-hover:text-primary"
                   aria-hidden="true"
-                  className="grid size-10 place-items-center rounded-full border border-ink/20 text-muted-foreground transition-all group-hover:translate-x-0.5 group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground"
-                >
-                  <ArrowUpRight className="size-[18px]" />
-                </span>
+                />
               </Link>
             </li>
           ))}
         </ol>
       </section>
-
-      <footer className="reveal mt-8 flex flex-wrap gap-x-8 gap-y-3" style={stagger(7)}>
+      <YearDial
+        day={day}
+        className="mx-auto mt-6 max-w-56 rounded-full bg-desk p-3 text-primary-foreground sm:hidden"
+      />
+      <footer className="mt-5 flex flex-wrap gap-x-6 gap-y-1">
         <Link
           to="/about"
-          className="flex items-center gap-2 rounded text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+          className="flex min-h-12 items-center gap-2 rounded text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
         >
           <Info className="size-4" aria-hidden="true" />
           About this app
         </Link>
         <Link
           to="/status"
-          className="flex items-center gap-2 rounded text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+          className="flex min-h-12 items-center gap-2 rounded text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
         >
           <Activity className="size-4" aria-hidden="true" />
           View service status

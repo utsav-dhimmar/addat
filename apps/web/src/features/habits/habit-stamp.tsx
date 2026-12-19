@@ -4,7 +4,7 @@ import type { EntryState } from "@/features/habits/habit-display";
 
 /**
  * The stamp beside a habit day: an empty ring while nothing is recorded, an
- * inked ring for a recorded day that fell short, and a marigold stamp once
+ * inked ring for a recorded day that fell short, and a filled check once
  * complete. Decorative: the status text beside it carries the same fact.
  */
 export function EntryStamp({ state, className }: { state: EntryState; className?: string }) {

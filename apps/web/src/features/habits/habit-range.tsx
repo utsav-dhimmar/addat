@@ -47,8 +47,12 @@ export function HistoryRangeSelection({
   }
 
   return (
-    <form noValidate className="flex flex-wrap items-start gap-x-3 gap-y-4" onSubmit={load}>
-      <Field className="w-40" data-invalid={invalidFrom}>
+    <form
+      noValidate
+      className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+      onSubmit={load}
+    >
+      <Field className="min-w-0" data-invalid={invalidFrom}>
         <FieldLabel htmlFor={`${id}-from`}>From</FieldLabel>
         <Input
           id={`${id}-from`}
@@ -69,7 +73,7 @@ export function HistoryRangeSelection({
           </FieldError>
         ) : null}
       </Field>
-      <Field className="w-40" data-invalid={invalidTo}>
+      <Field className="min-w-0" data-invalid={invalidTo}>
         <FieldLabel htmlFor={`${id}-to`}>To</FieldLabel>
         <Input
           id={`${id}-to`}
@@ -91,7 +95,7 @@ export function HistoryRangeSelection({
         ) : null}
       </Field>
       {/* Sits level with the date inputs, below their captions. */}
-      <Button variant="outline" type="submit" className="mt-6">
+      <Button variant="outline" type="submit" className="sm:mt-7">
         Load history
       </Button>
     </form>
