@@ -71,6 +71,38 @@ export function memoryFirestore() {
         }
         return {};
       }
+      if (path.startsWith("/planners/") && path.endsWith(":runQuery")) {
+        const { structuredQuery: q } = z
+          .object({
+            transaction: z.string(),
+            structuredQuery: z.object({
+              from: z.tuple([z.object({ collectionId: z.string() })]),
+              where: z
+                .object({
+                  compositeFilter: z.object({
+                    filters: z.array(
+                      z.object({
+                        fieldFilter: z.object({ value: z.object({ stringValue: z.string() }) }),
+                      }),
+                    ),
+                  }),
+                })
+                .optional(),
+            }),
+          })
+          .parse(body);
+        const prefix = documents + path.slice(0, -9) + "/" + q.from[0].collectionId + "/";
+        const [start, end] =
+          q.where?.compositeFilter.filters.map((f) => f.fieldFilter.value.stringValue) ?? [];
+        return [...data.values()]
+          .filter((d) => {
+            const date = d.fields.date?.stringValue;
+            return (
+              d.name.startsWith(prefix) && (!start || (date && end && date >= start && date <= end))
+            );
+          })
+          .map((document) => ({ document }));
+      }
       if (path.endsWith(":runQuery")) {
         const { structuredQuery } = querySchema.parse(body);
         const prefix = `${documents}${path.slice(0, -":runQuery".length)}/entries/`;

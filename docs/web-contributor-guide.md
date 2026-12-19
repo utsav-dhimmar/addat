@@ -172,3 +172,9 @@ For non-obvious private logic, name the invariant in a short comment:
 // The token survives reserved characters because it is form-encoded, never
 // concatenated raw into the request path.
 ```
+
+## Weekly planner queries
+
+The entry and Today lookup is under `[...session.key, "planner", "current", visit]`. It seeds the dated key `[...session.key, "planner", monday]` and leaves that Monday pinned. Dated reads are fresh for 60 seconds. Query timers and focus checks use the returned time zone to request a refreshed Today marker without moving the selection. No effect initiates requests.
+
+A move refreshes the origin and destination. A schedule change invalidates every planner week because each read includes template management data. Conflict refreshes leave the original draft and its revision available for review. Session teardown cancels requests and removes the protected prefix.

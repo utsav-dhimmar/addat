@@ -20,11 +20,15 @@ const areas = [
     state: "Available",
     detail: "Create and edit names and colors in the tag catalog.",
   },
-  { name: "Planner", state: "Preview", detail: "Weekly and yearly planning." },
   {
-    name: "Streaks & heatmaps",
+    name: "Planner",
+    state: "Available",
+    detail: "Plan weekly priorities, notes and repeating tasks.",
+  },
+  {
+    name: "Yearly planning",
     state: "Still to come",
-    detail: "Weekly plans, streaks and yearly heatmaps.",
+    detail: "Yearly milestones.",
   },
 ] as const;
 
@@ -45,8 +49,8 @@ function AboutPage() {
             entries and archive a habit without losing its history.
           </p>
           <p>
-            Create and edit names and colors in the tag catalog. The Planner is a preview. Weekly
-            plans, streaks and yearly heatmaps are still to come.
+            Create and edit names and colors in the tag catalog. Use Planner for weekly notes,
+            priorities and dated tasks.
           </p>
           <p className="eyebrow flex items-center gap-3 text-muted-foreground">
             <BrandMark className="size-8 text-primary" />

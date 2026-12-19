@@ -77,3 +77,22 @@ export function isoWeek(isoDate: string): IsoWeek {
     label: isoWeekLabel(isoDate),
   };
 }
+
+/** Return the seven civil dates around a date, shifting whole weeks in UTC. */
+export function weekDates(date: string, offset = 0) {
+  const day = parseIsoDate(date);
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7) + offset * 7);
+  return Array.from({ length: 7 }, () => {
+    const value = day.toISOString().slice(0, 10);
+    parseIsoDate(value);
+    day.setUTCDate(day.getUTCDate() + 1);
+    return value;
+  });
+}
+
+/** Return the Monday key of a complete, representable ISO week. */
+export function weekMonday(date: string) {
+  const [monday] = weekDates(date);
+  if (!monday) throw new RangeError("Invalid week");
+  return monday;
+}

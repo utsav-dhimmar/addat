@@ -28,12 +28,41 @@ describe("API documentation", () => {
     expect(valid, JSON.stringify(errors)).toBe(true);
 
     const errorSchema = { $ref: "#/components/schemas/ErrorResponse" };
+    const planner = (params: string[], status: number) =>
+      expect.objectContaining({
+        security: [{ firebaseBearer: [] }],
+        parameters: params.map((name) => expect.objectContaining({ name })),
+        responses: expect.objectContaining({
+          [status]:
+            status === 204
+              ? expect.objectContaining({ description: "Deleted" })
+              : jsonResponse(expect.any(Object)),
+          400: jsonResponse(errorSchema),
+          401: jsonResponse(errorSchema),
+          403: jsonResponse(errorSchema),
+          409: jsonResponse(errorSchema),
+          503: jsonResponse(errorSchema),
+        }),
+      });
     const document: unknown = parse(yaml);
     expect(document).toEqual(
       expect.objectContaining({
         openapi: "3.1.0",
         servers: [{ url: "/" }],
         paths: {
+          "/api/planner/week": { get: planner(["date"], 200) },
+          "/api/planner/weeks/{monday}": { patch: planner(["monday"], 200) },
+          "/api/planner/tasks/{taskId}": {
+            put: planner(["taskId"], 201),
+            delete: planner(["taskId", "revision", "templateRevision"], 204),
+          },
+          "/api/planner/templates/{templateId}": {
+            put: planner(["templateId"], 201),
+            patch: planner(["templateId"], 200),
+          },
+          "/api/planner/templates/{templateId}/occurrences/{date}": {
+            put: planner(["templateId", "date"], 200),
+          },
           "/api/health": {
             get: expect.objectContaining({
               operationId: "getHealth",

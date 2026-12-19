@@ -1,10 +1,14 @@
 # Addat
 
-A secure, single-user **yearly habit tracker with weekly/yearly planning**: daily boolean and
-quantifiable habits, streaks, a yearly heatmap, milestones, weekly focus and notes, and custom
-tags. Specifications live in [openspec/](openspec/) (OpenSpec, spec-driven development).
+Addat is a single-user habit tracker and weekly planner. Track daily habits, review streaks and yearly heatmaps, and manage a custom tag catalog. Specifications live in [OpenSpec](openspec/).
 
-## Firestore for Tags
+## Weekly planning
+
+Open `/planner` to edit the current ISO week or jump to any past or future week. Set a focus, capture notes and add dated tasks. Choosing a weekday within the week creates a one-off task. A weekday template repeats automatically from its first date. Rename, complete or skip a single occurrence independently. Stopping a template keeps completed and individually renamed work as one-offs unless skipped.
+
+Configure `OWNER_TIME_ZONE` with an IANA time zone and use the same owner and Firestore configuration as the tracker. See the [planner API and rollout notes](docs/api-reference.md#weekly-planner). Yearly milestones, planner tags and habit integration remain future work.
+
+## Firestore configuration
 
 Enable the default Firestore database in the Firebase project used by the Worker. Review and deploy
 `firestore.rules` with `pnpm dlx firebase-tools deploy --only firestore:rules --project <project-id>`.

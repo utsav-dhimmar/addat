@@ -1,3 +1,4 @@
+import { createPlannerRoutes } from "./planner/planner-routes";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { authSessionRoutes } from "./auth/session-routes";
 import { weekInfoRoutes } from "./calendar/week-info-routes";
@@ -13,6 +14,7 @@ const app = new OpenAPIHono<WorkerEnv>()
   .route("/api", weekInfoRoutes)
   .route("/api", tagRoutes)
   .route("/api", habitRoutes)
+  .route("/api", createPlannerRoutes())
   .notFound((c) => c.json({ error: "Not found" }, 404))
   .onError((error, c) => {
     console.error("Unhandled API error:", error);
