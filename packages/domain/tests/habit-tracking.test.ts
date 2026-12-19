@@ -3,6 +3,7 @@ import {
   habitCompletion,
   nextCalendarDate,
   ownerCalendar,
+  ownerDay,
   targetForDate,
 } from "../src/habit-tracking";
 
@@ -28,6 +29,33 @@ describe("owner calendar", () => {
     ["2026-12-31", "2027-01-01"],
   ])("advances %s to %s", (date, next) => {
     expect(nextCalendarDate(date)).toBe(next);
+  });
+});
+
+describe("owner day", () => {
+  it("bounds the owner date of an instant", () => {
+    // 20:00Z on December 6 is already December 7 in Kolkata.
+    expect(ownerDay(Date.parse("2026-12-06T20:00:00Z"), "Asia/Kolkata")).toEqual({
+      date: "2026-12-07",
+      start: Date.parse("2026-12-06T18:30:00Z"),
+      end: Date.parse("2026-12-07T18:30:00Z"),
+    });
+  });
+
+  it("starts at the instant itself at owner midnight", () => {
+    const midnight = Date.parse("2026-12-06T18:30:00Z");
+    expect(ownerDay(midnight, "Asia/Kolkata").start).toBe(midnight);
+  });
+
+  it.each([
+    // The day clocks spring forward lasts 23 hours; the day they fall back lasts 25.
+    ["2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z"],
+    ["2026-11-01T04:00:00Z", "2026-11-02T05:00:00Z"],
+  ])("measures a daylight saving day exactly, from %s to %s", (start, end) => {
+    expect(ownerDay(Date.parse(start), "America/New_York")).toMatchObject({
+      start: Date.parse(start),
+      end: Date.parse(end),
+    });
   });
 });
 

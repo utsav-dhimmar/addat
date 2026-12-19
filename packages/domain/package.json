@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./habit-calendar": "./src/habit-calendar.ts",
+    "./habit-streaks": "./src/habit-streaks.ts",
     "./habit-tracking": "./src/habit-tracking.ts",
     "./iso-week": "./src/iso-week.ts"
   },

@@ -1,3 +1,5 @@
+import type { CalendarDay } from "@repo/domain/habit-calendar";
+import type { HabitPeriod } from "@repo/domain/habit-streaks";
 import type { SavedHabitEntry } from "@repo/schemas/habit";
 
 /** How a day is stamped: not yet recorded, recorded but short, or complete. */
@@ -48,4 +50,32 @@ export function valueLabel(entry: SavedHabitEntry) {
 /** Formats a quantity target with the owner's locale. */
 export function formatTarget(target: number) {
   return numberFormat.format(target);
+}
+
+/** Why a date is not tracked: before the habit, after its archive, or still ahead of it. */
+function ineligibleReason(date: string, period: HabitPeriod): string {
+  if (date < period.startDate) return "before this habit started";
+  if (period.archivedDate && date > period.archivedDate) {
+    return "after this habit was archived";
+  }
+  return "in the future";
+}
+
+/**
+ * How one calendar date reads: its status, a saved value beside the target in
+ * effect that day, or why it is not tracked. A recorded zero or false is named
+ * as recorded, never as a missing day.
+ */
+export function dayDescription(day: CalendarDay, period: HabitPeriod): string {
+  if (day.status === "ineligible") return `Not tracked · ${ineligibleReason(day.date, period)}`;
+  if (day.status === "missing") return "No entry";
+  const state = day.status === "complete" ? "Complete" : "Incomplete";
+  return typeof day.entry.value === "number"
+    ? `${numberFormat.format(day.entry.value)} / ${numberFormat.format(day.entry.target)} · ${state}`
+    : state;
+}
+
+/** Spoken name of one calendar date: the date, then how it reads. */
+export function dayLabel(day: CalendarDay, period: HabitPeriod): string {
+  return `${formatHabitDate(day.date)}: ${dayDescription(day, period)}`;
 }

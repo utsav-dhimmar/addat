@@ -89,4 +89,5 @@ export type ChangeHabit = z.infer<typeof changeHabitSchema>;
 export type HistoryRange = z.infer<typeof historyRangeSchema>;
 export type SaveHabitEntry = z.infer<typeof saveHabitEntrySchema>;
 export type HabitSummary = z.infer<typeof habitSummarySchema>;
+export type HabitList = z.infer<typeof habitListSchema>;
 export type SavedHabitEntry = z.infer<typeof savedHabitEntrySchema>;

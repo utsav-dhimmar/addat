@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHabitRepository } from "../../api/src/habits/habit-repository";
 import { createHabitRoutes } from "../../api/src/habits/habit-routes";
 import { memoryFirestore } from "../../api/tests/memory-firestore";
+import type { SavedHabitEntry } from "@repo/schemas/habit";
+import { nextCalendarDate } from "@repo/domain/habit-tracking";
 import { AuthAccessError, verifySession } from "@/features/auth/session-query";
 import { allowOwner, authObserver, owner } from "./auth-harness";
 import { createTestRouter, renderWithQuery, testQueryClient } from "./test-utils";
@@ -42,6 +44,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
@@ -55,12 +58,13 @@ async function openHabits() {
   return { client, ...rendered };
 }
 
-function memoryApi() {
+/** The real handlers over in-memory Firestore, with the API clock at 01:30 on December 7 unless given. */
+function memoryApi(now: () => Date = () => new Date("2026-12-06T20:00:00Z")) {
   const { db, data } = memoryFirestore();
   const routes = createHabitRoutes(
     async () => ({ sub: owner.uid }),
     async (_env, uid) => createHabitRepository(db, uid),
-    () => new Date("2026-12-06T20:00:00Z"),
+    now,
   );
   const env = {
     FIREBASE_PROJECT_ID: "demo-addat",
@@ -74,11 +78,41 @@ function memoryApi() {
   return { repo: createHabitRepository(db, owner.uid), data };
 }
 
-async function loadWalkHistory() {
+/** Loads the range from `from` through today in the correction editor and returns its value input. */
+async function loadWalkHistory(from = today) {
   const history = within(await screen.findByRole("region", { name: "Habit history" }));
+  if (from !== today) fireEvent.change(history.getByLabelText("From"), { target: { value: from } });
   fireEvent.click(history.getByRole("button", { name: "Load history" }));
   return history.findByLabelText("Value for Walk");
 }
+
+/** Expands Streaks and heatmap for the selected habit and waits for its calendar. */
+async function openProgress() {
+  const history = within(await screen.findByRole("region", { name: "Habit history" }));
+  fireEvent.click(history.getByRole("button", { name: "Streaks and heatmap" }));
+  return screen.findByRole("grid");
+}
+
+/** History as the board shows it. */
+const historyRegion = () => within(screen.getByRole("region", { name: "Habit history" }));
+
+/** The correction editor for one date of the loaded range. */
+const editor = (region: ReturnType<typeof within>, date: string) =>
+  within(region.getByRole("group", { name: `Entry for ${date}` }));
+
+/** One streak count beneath its name. */
+const figure = (label: string) => within(screen.getByRole("group", { name: label }));
+
+/** The heatmap cell of one owner date. Its spoken name carries everything a user can inspect. */
+function cell(date: string) {
+  const node = screen.getByRole("grid").querySelector<HTMLElement>(`[data-date="${date}"]`);
+  if (!node) throw new Error(`No cell for ${date}`);
+  return node;
+}
+
+/** Every read of saved entries so far, from the editor and from progress alike. */
+const entryReads = () =>
+  fetchHabits.mock.calls.filter(([input]) => String(input).includes("/entries?"));
 
 describe("Habits view", () => {
   it("drops a history correction when access expires", async () => {
@@ -303,5 +337,304 @@ describe("Habits view", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
     expect(client.getQueriesData({ queryKey: ["planner-session", "owner"] })).toEqual([]);
+  });
+});
+
+describe("Streaks and heatmap access", () => {
+  const complete: SavedHabitEntry = {
+    habitId: id,
+    date: today,
+    type: "quantity",
+    value: 5000,
+    target: 5000,
+    complete: true,
+  };
+
+  it("clears progress on sign-out, ignores its late response and rereads it for a new session", async () => {
+    let respond: ((response: Response) => void) | undefined;
+    fetchHabits.mockResolvedValueOnce(Response.json(list)).mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        respond = resolve;
+      }),
+    );
+    const { client } = await openHabits();
+    act(() => auth.emit(owner));
+    const history = within(await screen.findByRole("region", { name: "Habit history" }));
+    fireEvent.click(history.getByRole("button", { name: "Streaks and heatmap" }));
+    expect(await history.findByRole("status")).toHaveTextContent("Loading progress");
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByRole("button", { name: "Sign in with Google" });
+    expect(screen.queryByRole("grid")).toBeNull();
+    await act(async () => respond?.(Response.json({ entries: [complete] })));
+    expect(entryReads()[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(client.getQueriesData({ queryKey: ["planner-session", "owner"] })).toEqual([]);
+
+    // The same owner back inside the freshness window gets a new session, not the cleared result.
+    fetchHabits
+      .mockResolvedValueOnce(Response.json(list))
+      .mockResolvedValueOnce(Response.json({ entries: [complete] }));
+    act(() => auth.emit(owner));
+    const reopened = within(await screen.findByRole("region", { name: "Habit history" }));
+    fireEvent.click(reopened.getByRole("button", { name: "Streaks and heatmap" }));
+    await screen.findByRole("grid");
+    expect(entryReads()).toHaveLength(2);
+    expect(figure("Current streak").getByText("1")).toBeInTheDocument();
+  });
+
+  it("ends access when the lifetime read is rejected and leaves nothing behind", async () => {
+    fetchHabits
+      .mockResolvedValueOnce(Response.json(list))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    const { client } = await openHabits();
+    act(() => auth.emit(owner));
+    const history = within(await screen.findByRole("region", { name: "Habit history" }));
+    fireEvent.click(history.getByRole("button", { name: "Streaks and heatmap" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("does not have access");
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Habit history" })).toBeNull();
+    expect(client.getQueriesData({ queryKey: ["planner-session", "owner"] })).toEqual([]);
+  });
+
+  it("discards a late lifetime response after account replacement", async () => {
+    let respond: ((response: Response) => void) | undefined;
+    fetchHabits.mockResolvedValueOnce(Response.json(list)).mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        respond = resolve;
+      }),
+    );
+    const { client } = await openHabits();
+    act(() => auth.emit(owner));
+    const history = within(await screen.findByRole("region", { name: "Habit history" }));
+    fireEvent.click(history.getByRole("button", { name: "Streaks and heatmap" }));
+    await history.findByRole("status");
+    vi.mocked(verifySession).mockRejectedValueOnce(new AuthAccessError(403));
+    act(() => auth.emit({ ...owner, uid: "other" }));
+    await screen.findByRole("alert");
+    await act(async () => respond?.(Response.json({ entries: [complete] })));
+    expect(fetchHabits.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+    expect(client.getQueriesData({ queryKey: ["planner-session", "owner"] })).toEqual([]);
+    expect(client.getQueriesData({ queryKey: ["planner-session", "other"] })).toEqual([]);
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Habit history" })).toBeNull();
+  });
+});
+
+describe("Streaks and heatmap after writes", () => {
+  it("moves streaks and the heatmap with saves, corrections and clears", async () => {
+    const first = "2026-12-01";
+    const prior = "2026-12-06";
+    const { repo } = memoryApi();
+    const habit = await repo.create({ name: "Walk", type: "quantity", target: 5000 }, () => first);
+    // A three-day run from the start date, then a gap, then one completed day.
+    for (const date of ["2026-12-01", "2026-12-02", "2026-12-03", prior]) {
+      await repo.save(habit.id, date, { value: 5000 }, () => date);
+    }
+    await openHabits();
+    act(() => auth.emit(owner));
+    await loadWalkHistory(prior);
+    await openProgress();
+    expect(figure("Current streak").getByText("1")).toBeInTheDocument();
+    expect(figure("Longest streak").getByText("3")).toBeInTheDocument();
+    expect(cell(prior)).toHaveAccessibleName(/2026: 5,000 \/ 5,000 · Complete$/);
+    expect(cell(today)).toHaveAccessibleName(/2026: No entry$/);
+
+    // A save from the Today card reaches both views once the API confirms it.
+    const row = within(screen.getByRole("region", { name: "Walk" }));
+    fireEvent.change(row.getByLabelText("Value for Walk"), { target: { value: "6000" } });
+    fireEvent.click(row.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(cell(today)).toHaveAttribute("data-state", "complete"));
+    expect(cell(today)).toHaveAccessibleName(/2026: 6,000 \/ 5,000 · Complete$/);
+    expect(figure("Current streak").getByText("2")).toBeInTheDocument();
+    expect(figure("Longest streak").getByText("3")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(editor(historyRegion(), today).getByRole("status")).toHaveTextContent(
+        "6,000 / 5,000 · Complete",
+      ),
+    );
+
+    // A correction in the editor re-scores that day for progress too.
+    fireEvent.click(historyRegion().getByRole("button", { name: /5,000 \/ 5,000/ }));
+    fireEvent.change(editor(historyRegion(), prior).getByLabelText("Value for Walk"), {
+      target: { value: "4500" },
+    });
+    fireEvent.click(editor(historyRegion(), prior).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(cell(prior)).toHaveAttribute("data-state", "incomplete"));
+    expect(cell(prior)).toHaveAccessibleName(/2026: 4,500 \/ 5,000 · Incomplete$/);
+    expect(figure("Current streak").getByText("1")).toBeInTheDocument();
+    expect(figure("Longest streak").getByText("3")).toBeInTheDocument();
+
+    // Clearing today's entry leaves no run ending on today or yesterday; the old one stays the longest.
+    fireEvent.click(historyRegion().getByRole("button", { name: /6,000 \/ 5,000/ }));
+    const clear = () => editor(historyRegion(), today).getByRole("button", { name: "Clear entry" });
+    await waitFor(() => expect(clear()).toBeEnabled());
+    fireEvent.click(clear());
+    await waitFor(() => expect(cell(today)).toHaveAttribute("data-state", "missing"));
+    expect(cell(today)).toHaveAccessibleName(/2026: No entry$/);
+    expect(figure("Current streak").getByText("0")).toBeInTheDocument();
+    expect(figure("Longest streak").getByText("3")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(editor(historyRegion(), today).getByRole("status")).toHaveTextContent("No entry"),
+    );
+  });
+
+  it("keeps each day's own target in both views across a target revision", async () => {
+    const first = "2026-12-05";
+    const prior = "2026-12-06";
+    let clock = new Date("2026-12-06T20:00:00Z");
+    const { repo } = memoryApi(() => clock);
+    // Tracked from a day earlier, so progress reads a longer range than the editor does.
+    const habit = await repo.create({ name: "Walk", type: "quantity", target: 5000 }, () => first);
+    await repo.save(habit.id, prior, { value: 4500 }, () => prior);
+    // Lowered on the prior date, so the new target governs today and the old one that date.
+    await repo.change(habit.id, { action: "setTarget", target: 4000 }, () => prior);
+    await repo.save(habit.id, today, { value: 4500 }, () => today);
+    const page = await openHabits();
+    act(() => auth.emit(owner));
+    await loadWalkHistory(prior);
+    await openProgress();
+    expect(figure("Current streak").getByText("1")).toBeInTheDocument();
+    expect(figure("Longest streak").getByText("1")).toBeInTheDocument();
+    expect(cell(prior)).toHaveAccessibleName(/2026: 4,500 \/ 5,000 · Incomplete$/);
+    expect(cell(today)).toHaveAccessibleName(/2026: 4,500 \/ 4,000 · Complete$/);
+    fireEvent.click(historyRegion().getByRole("button", { name: /4,500 \/ 5,000/ }));
+    expect(editor(historyRegion(), prior).getByRole("status")).toHaveTextContent(
+      "4,500 / 5,000 · Incomplete",
+    );
+    fireEvent.click(historyRegion().getByRole("button", { name: /4,500 \/ 4,000/ }));
+    expect(editor(historyRegion(), today).getByRole("status")).toHaveTextContent(
+      "4,500 / 4,000 · Complete",
+    );
+
+    // A later revision starts tomorrow and re-scores neither saved day.
+    fireEvent.change(historyRegion().getByLabelText("New target"), { target: { value: "3000" } });
+    fireEvent.click(historyRegion().getByRole("button", { name: "Change target" }));
+    await historyRegion().findByText(/Target 3,000 starts/);
+    await waitFor(() => {
+      expect(entryReads()).toHaveLength(4);
+      expect(cell(prior)).toHaveAccessibleName(/2026: 4,500 \/ 5,000 · Incomplete$/);
+      expect(cell(today)).toHaveAccessibleName(/2026: 4,500 \/ 4,000 · Complete$/);
+    });
+
+    // A day on, the revision governs the new date while the earlier days keep their own targets.
+    clock = new Date("2026-12-07T20:00:00Z");
+    page.unmount();
+    await openHabits();
+    act(() => auth.emit(owner));
+    await loadWalkHistory(prior);
+    await openProgress();
+    const row = within(screen.getByRole("region", { name: "Walk" }));
+    expect(row.getByText("Target 3,000")).toBeInTheDocument();
+    fireEvent.change(row.getByLabelText("Value for Walk"), { target: { value: "4500" } });
+    fireEvent.click(row.getByRole("button", { name: "Save" }));
+    const next = "2026-12-08";
+    await waitFor(() => expect(cell(next)).toHaveAttribute("data-state", "complete"));
+    expect(cell(next)).toHaveAccessibleName(/2026: 4,500 \/ 3,000 · Complete$/);
+    expect(cell(prior)).toHaveAccessibleName(/2026: 4,500 \/ 5,000 · Incomplete$/);
+    expect(cell(today)).toHaveAccessibleName(/2026: 4,500 \/ 4,000 · Complete$/);
+    expect(figure("Current streak").getByText("2")).toBeInTheDocument();
+    expect(figure("Longest streak").getByText("2")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(editor(historyRegion(), next).getByRole("status")).toHaveTextContent(
+        "4,500 / 3,000 · Complete",
+      ),
+    );
+  });
+
+  it("closes the final streak on the archive date and reopens it after a correction", async () => {
+    const first = "2026-11-30";
+    const { repo } = memoryApi();
+    const habit = await repo.create({ name: "Walk", type: "quantity", target: 5000 }, () => first);
+    for (let date = first; date < today; date = nextCalendarDate(date)) {
+      await repo.save(habit.id, date, { value: 5000 }, () => date);
+    }
+    await openHabits();
+    act(() => auth.emit(owner));
+    await loadWalkHistory(first);
+    await openProgress();
+    expect(figure("Current streak").getByText("7")).toBeInTheDocument();
+    expect(figure("Longest streak").getByText("7")).toBeInTheDocument();
+
+    // Archiving an unfinished today closes the day at once; the seven days stay the longest run.
+    fireEvent.click(historyRegion().getByRole("button", { name: "Archive habit" }));
+    await historyRegion().findByRole("option", { name: "Walk (archived)" });
+    await waitFor(() => {
+      expect(figure("Final streak").getByText("0")).toBeInTheDocument();
+      expect(cell("2026-12-08")).toHaveAccessibleName(
+        /2026: Not tracked · after this habit was archived$/,
+      );
+    });
+    expect(screen.queryByRole("group", { name: "Current streak" })).toBeNull();
+    expect(figure("Longest streak").getByText("7")).toBeInTheDocument();
+    expect(cell(today)).toHaveAccessibleName(/2026: No entry$/);
+
+    // Completing the archive date afterwards carries the run through it.
+    fireEvent.change(editor(historyRegion(), today).getByLabelText("Value for Walk"), {
+      target: { value: "5000" },
+    });
+    fireEvent.click(editor(historyRegion(), today).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(figure("Final streak").getByText("8")).toBeInTheDocument());
+    expect(figure("Longest streak").getByText("8")).toBeInTheDocument();
+    expect(cell(today)).toHaveAttribute("data-state", "complete");
+  });
+
+  it("keeps confirmed progress after a failed write and tells zero and false from a missing day", async () => {
+    const first = "2026-12-04";
+    const { repo } = memoryApi();
+    const read = await repo.create({ name: "Read", type: "boolean" }, () => first);
+    const habit = await repo.create({ name: "Walk", type: "quantity", target: 5000 }, () => first);
+    await repo.save(read.id, first, { value: true }, () => first);
+    await repo.save(read.id, "2026-12-05", { value: false }, () => "2026-12-05");
+    await repo.save(habit.id, "2026-12-05", { value: 0 }, () => "2026-12-05");
+    await openHabits();
+    act(() => auth.emit(owner));
+    await openProgress();
+    // A recorded false is an incomplete day, apart from the day after it that has no entry.
+    expect(cell(first)).toHaveAttribute("data-state", "complete");
+    expect(cell("2026-12-05")).toHaveAttribute("data-state", "incomplete");
+    expect(cell("2026-12-05")).toHaveAccessibleName(/2026: Incomplete$/);
+    expect(cell("2026-12-06")).toHaveAttribute("data-state", "missing");
+    expect(cell("2026-12-06")).toHaveAccessibleName(/2026: No entry$/);
+    expect(figure("Current streak").getByText("0")).toBeInTheDocument();
+    expect(figure("Longest streak").getByText("1")).toBeInTheDocument();
+
+    fireEvent.change(historyRegion().getByLabelText("Habit"), { target: { value: habit.id } });
+    await loadWalkHistory(first);
+    await openProgress();
+    // A recorded zero is named as recorded, in the calendar and in the editor alike.
+    expect(cell("2026-12-05")).toHaveAttribute("data-state", "incomplete");
+    expect(cell("2026-12-05")).toHaveAccessibleName(/2026: 0 \/ 5,000 · Incomplete$/);
+    expect(cell("2026-12-06")).toHaveAccessibleName(/2026: No entry$/);
+    const zero = historyRegion().getByRole("button", { name: /0 \/ 5,000 · Incomplete/ });
+    expect(
+      historyRegion().getAllByRole("button", { name: /0 \/ 5,000 · Incomplete/ }),
+    ).toHaveLength(1);
+    fireEvent.click(zero);
+    expect(editor(historyRegion(), "2026-12-05").getByRole("status")).toHaveTextContent(
+      "0 / 5,000 · Incomplete",
+    );
+
+    // A refused write leaves both views on the confirmed result and keeps the draft.
+    fireEvent.change(historyRegion().getByLabelText("Entry date"), {
+      target: { value: "2026-12-06" },
+    });
+    const edit = editor(historyRegion(), "2026-12-06");
+    fireEvent.change(edit.getByLabelText("Value for Walk"), { target: { value: "5000" } });
+    const reads = entryReads().length;
+    fetchHabits.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    fireEvent.click(edit.getByRole("button", { name: "Save" }));
+    expect(await edit.findByRole("alert")).toHaveTextContent("Could not save the change");
+    expect(edit.getByLabelText("Value for Walk")).toHaveValue(5000);
+    expect(edit.getByRole("status")).toHaveTextContent("No entry");
+    expect(cell("2026-12-06")).toHaveAttribute("data-state", "missing");
+    expect(entryReads()).toHaveLength(reads);
+
+    // The retry confirms, and both views move together.
+    fireEvent.click(edit.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(cell("2026-12-06")).toHaveAttribute("data-state", "complete"));
+    expect(figure("Current streak").getByText("1")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(edit.getByRole("status")).toHaveTextContent("5,000 / 5,000 · Complete"),
+    );
   });
 });

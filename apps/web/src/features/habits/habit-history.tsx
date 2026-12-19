@@ -5,6 +5,7 @@ import { Separator } from "@repo/ui/components/separator";
 import { useId, useState } from "react";
 import type { VerifiedSession } from "@/features/auth/auth.types";
 import { HistoryEntries } from "@/features/habits/habit-entry-editor";
+import { HabitProgress } from "@/features/habits/habit-progress";
 import { HistoryRangeSelection } from "@/features/habits/habit-range";
 import { HabitSettings } from "@/features/habits/habit-settings";
 
@@ -30,6 +31,8 @@ function HabitHistoryDetail({
         onClear={() => setRange(undefined)}
       />
       {range ? <HistoryEntries habit={habit} range={range} session={session} /> : null}
+      <Separator className="my-6" />
+      <HabitProgress habit={habit} today={today} session={session} />
       <Separator className="my-6" />
       <HabitSettings habit={habit} session={session} />
     </>

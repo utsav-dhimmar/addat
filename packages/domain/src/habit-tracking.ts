@@ -36,6 +36,48 @@ export function nextCalendarDate(date: string): string {
   return day.toISOString().slice(0, 10);
 }
 
+/** An owner date and the instants it begins and ends at, in milliseconds since the epoch. */
+export interface OwnerDay {
+  readonly date: string;
+  readonly start: number;
+  /** The first instant of the following owner date. */
+  readonly end: number;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * First instant in `(from, to]` where `same` stops holding. `same(from)` must
+ * hold and `same(to)` must not, and it may only turn false once in between.
+ */
+function firstChange(from: number, to: number, same: (instant: number) => boolean): number {
+  let kept = from;
+  let changed = to;
+  while (changed - kept > 1) {
+    const middle = Math.floor((kept + changed) / 2);
+    if (same(middle)) kept = middle;
+    else changed = middle;
+  }
+  return changed;
+}
+
+/**
+ * The owner's calendar date that contains an instant, with its exact bounds.
+ * The bounds come from comparing calendar dates, never from assuming a
+ * 24-hour day, so they stay exact across daylight saving changes.
+ */
+export function ownerDay(instant: number, timeZone: string): OwnerDay {
+  const { date } = ownerCalendar(timeZone);
+  const day = date(new Date(instant));
+  // No calendar date lasts 48 hours, so these brackets are on either side of its bounds.
+  const isSame = (at: number) => date(new Date(at)) === day;
+  return {
+    date: day,
+    start: firstChange(instant - 2 * DAY_MS, instant, (at) => !isSame(at)),
+    end: firstChange(instant, instant + 2 * DAY_MS, isSame),
+  };
+}
+
 export function targetForDate(revisions: readonly TargetRevision[], date: string) {
   return revisions.findLast((revision) => revision.effectiveDate <= date)?.target;
 }

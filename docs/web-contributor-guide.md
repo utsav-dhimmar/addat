@@ -30,10 +30,55 @@ for the full reasoning.
   and tags under `[...session.key, "tags"]`. Removing the prefix is the gate's
   job when the observation ends. Public health stays independent of both.
 - Successful habit and entry writes invalidate today's list and all cached
-  history ranges for that session. Tag writes invalidate the catalog, with
-  confirmed deletions removed before refresh. Active reads refresh immediately,
-  and inactive reads refresh on reopening. Rejected edits keep confirmed data.
-  Writes that finish after teardown cannot update the replacement session.
+  history ranges for that session, the lifetime read below included. Tag writes
+  invalidate the catalog, with confirmed deletions removed before refresh.
+  Active reads refresh immediately, and inactive reads refresh on reopening.
+  Rejected edits keep confirmed data. Writes that finish after teardown cannot
+  update the replacement session.
+
+## Lifetime reads and the owner-date rollover
+
+Streaks and the heatmap sit in a collapsed section inside History. Both come
+from one confirmed snapshot, and neither owns a request of its own beyond what
+the habits query module already schedules.
+
+- **Read on expansion.** Nothing is requested until the owner expands the
+  section. [`useHabitProgressHistory`](../apps/web/src/features/habits/habit-queries.ts)
+  then reads the selected habit's whole history through the existing entries
+  endpoint, with a range from the habit's start date through its archive date
+  or the API's today. A year-only read would cut runs that cross January 1, and
+  a stored counter would need repairing after a correction, so the streaks are
+  derived on every render instead. The read shares the 60-second freshness
+  window and the invalidation above.
+- **One snapshot, two views.** Streaks and the calendar derive from the same
+  confirmed entries, so they cannot disagree. The displayed year is local state:
+  changing years reads nothing and leaves the correction editor alone, because
+  progress never depends on the range the editor has loaded. History keys its
+  detail by habit, so switching the selection starts the section collapsed and
+  aborts the previous read.
+- **The end date is part of the key.** A new owner date makes a new range, and
+  so a new read. `keepPreviousData` keeps the last confirmed snapshot in view
+  until that read answers, so neither view blinks away at midnight. A pending or
+  failed read shows loading or a retry action and is never shown as an empty
+  history.
+- **Rollover scheduling.** While the section is open,
+  [`useHabitRollover`](../apps/web/src/features/habits/habit-queries.ts)
+  observes the same today key as the board and schedules a refetch just after
+  the next owner midnight, computed from the API's time zone so daylight saving
+  changes keep their real day length. On opening or returning to the window it
+  refetches once more whenever the device clock is past the API's date, even
+  inside the freshness window. The browser clock only times these reads; today
+  is still accepted from the API alone. When the API keeps answering with an
+  earlier date the read repeats once a minute for five minutes, then reports
+  `stalled` so the view can offer a retry. Collapsing the section removes the
+  observer and with it every schedule; the board on its own never polls.
+- **Drafts keep their date.** The Today form is keyed by date, so a draft typed
+  before midnight is dropped when the new date arrives rather than saved as the
+  next day's value. The History editor already keys its form by entry date.
+- **Private like every habit read.** The lifetime read sits under the same
+  session prefix. Sign-out, a rejected read or account replacement removes the
+  prefix and aborts the request, so a late response cannot restore progress for
+  the previous session or show one habit's result under another.
 
 ## Contributor example: a real habit read and write
 

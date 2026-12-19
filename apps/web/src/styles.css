@@ -266,6 +266,53 @@
     box-shadow: inset 0 -2px 0 oklch(0.265 0.055 276 / 18%);
   }
 
+  /* ── Habit heatmap ───────────────────────────────────────────────────── */
+
+  /* Weeks run across as columns from Monday, after a weekday-label column. A
+     wide container fits the whole year; a narrow sheet keeps its cells large
+     enough to touch and scrolls the grid sideways instead. */
+  .heat-grid {
+    display: grid;
+    grid-template-columns: 2.25rem repeat(var(--heat-weeks), minmax(0, 1fr));
+    gap: 0.1875rem;
+  }
+  @container (width < 40rem) {
+    .heat-grid {
+      grid-template-columns: 2.25rem repeat(var(--heat-weeks), 1.25rem);
+      width: max-content;
+    }
+  }
+
+  /* One cell, four states. Shape and pattern carry the state, so it survives
+     without colour: a filled stamp, a hatched ring, a dashed ring, a dot. */
+  .heat-cell {
+    aspect-ratio: 1;
+    border-radius: 0.1875rem;
+  }
+  .heat-cell[data-state="complete"] {
+    background-color: var(--marigold);
+    box-shadow: inset 0 -2px 0 oklch(0.265 0.055 276 / 18%);
+  }
+  .heat-cell[data-state="incomplete"] {
+    border: 1.5px solid var(--primary);
+    background-image: repeating-linear-gradient(
+      135deg,
+      oklch(0.4 0.125 272 / 45%) 0 1px,
+      transparent 1px 4px
+    );
+  }
+  .heat-cell[data-state="missing"] {
+    border: 1px dashed var(--input);
+  }
+  .heat-cell[data-state="ineligible"] {
+    background-image: radial-gradient(circle, oklch(0.6 0.03 276 / 65%) 0 1px, transparent 1.6px);
+  }
+  /* The inspected day keeps a ring after touch and pointer leave it. */
+  .heat-cell[data-inspected="true"] {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+
   /* ── Compact menu ─────────────────────────────────────────────────────── */
 
   /* Below the desktop breakpoint the rail drops in under the header as a
