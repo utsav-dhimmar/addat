@@ -161,6 +161,10 @@ importers:
   packages/config: {}
 
   packages/domain:
+    dependencies:
+      '@repo/schemas':
+        specifier: workspace:*
+        version: link:../schemas
     devDependencies:
       '@repo/config':
         specifier: workspace:*

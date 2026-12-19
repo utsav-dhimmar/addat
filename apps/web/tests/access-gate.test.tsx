@@ -88,11 +88,10 @@ describe("protected layout gate", () => {
     expect(screen.getByText(/checking your session/i)).toBeInTheDocument();
     act(() => auth.emit(owner));
     await waitFor(() => expect(verifySession).toHaveBeenCalledOnce());
-    resolveSession?.({ uid: "owner" });
-    expect(
-      await screen.findByText("Weekly and yearly planning are coming soon."),
-    ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
+    resolveSession?.({ uid: "owner" });
+    expect(await screen.findByRole("heading", { name: "Planner" })).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   });
 
   it("rechecks a same-account popup when Firebase sends no new notification", async () => {
@@ -158,7 +157,7 @@ describe("protected layout gate", () => {
     await act(async () => router.navigate({ to: "/planner" }));
     expect(await screen.findByText("Signed in as owner@example.com")).toBeInTheDocument();
     expect(verifySession).toHaveBeenCalledOnce();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
   });
 
   it("does not request private data on direct entry or link focus before verification", async () => {
@@ -175,4 +174,26 @@ describe("protected layout gate", () => {
     expect(await screen.findByRole("heading", { name: "About" })).toBeInTheDocument();
     expect(vi.mocked(observeAuth)).not.toHaveBeenCalled();
   });
+});
+
+it("discards a late week after the owner leaves Planner", async () => {
+  vi.mocked(verifySession).mockResolvedValue({ uid: owner.uid });
+  let resolve: ((r: Response) => void) | undefined;
+  fetchMock.mockImplementationOnce(
+    () =>
+      new Promise<Response>((r) => {
+        resolve = r;
+      }),
+  );
+  const { router, client } = await open("/planner");
+  act(() => auth.emit(owner));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+  const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+  await act(async () => {
+    await router.navigate({ to: "/about" });
+  });
+  expect(signal?.aborted).toBe(true);
+  await act(async () => resolve?.(Response.json({ focus: "Late" })));
+  expect(client.getQueriesData({ queryKey: ["planner-session", owner.uid] })).toEqual([]);
+  expect(screen.queryByText("Late")).toBeNull();
 });

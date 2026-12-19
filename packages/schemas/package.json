@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./planner": "./src/planner.ts",
     "./auth-session": "./src/auth-session.ts",
     "./error-response": "./src/error-response.ts",
     "./habit": "./src/habit.ts",

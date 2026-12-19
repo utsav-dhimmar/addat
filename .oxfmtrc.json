@@ -1,4 +1,9 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": ["apps/web/src/routeTree.gen.ts"]
+  "ignorePatterns": [
+    "apps/web/src/routeTree.gen.ts",
+    ".agents/**",
+    "package.json",
+    "pnpm-lock.yaml"
+  ]
 }

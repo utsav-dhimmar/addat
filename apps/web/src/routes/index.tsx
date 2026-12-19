@@ -33,8 +33,8 @@ const destinations = [
     to: "/planner",
     name: "Planner",
     icon: CalendarDays,
-    description: "Weekly and yearly planning is coming soon.",
-    soon: true,
+    description: "Set a weekly focus and plan daily tasks.",
+    soon: false,
   },
   {
     to: "/tags",

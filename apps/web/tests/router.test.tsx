@@ -73,9 +73,7 @@ describe("app routes", () => {
   it("opens the planner sign-in screen directly while public routes remain accessible", async () => {
     renderAt("/planner");
     expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
-    expect(
-      screen.queryByText("Weekly and yearly planning are coming soon."),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Focus of the Week")).not.toBeInTheDocument();
   });
 
   it.each([
@@ -107,6 +105,7 @@ describe("app routes", () => {
     const history = createMemoryHistory({ initialEntries: ["/about", "/habits"] });
     history.go(1);
     const router = createTestRouter("/habits", history);
+    await router.load();
     const client = testQueryClient();
     renderWithQuery(<RouterProvider router={router} />, client);
     expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();

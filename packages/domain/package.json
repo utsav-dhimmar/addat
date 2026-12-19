@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./planner": "./src/planner.ts",
     "./habit-calendar": "./src/habit-calendar.ts",
     "./habit-streaks": "./src/habit-streaks.ts",
     "./habit-tracking": "./src/habit-tracking.ts",
@@ -12,6 +13,9 @@
     "lint": "oxlint .",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@repo/schemas": "workspace:*"
   },
   "devDependencies": {
     "@repo/config": "workspace:*",
