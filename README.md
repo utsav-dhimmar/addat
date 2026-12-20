@@ -1,12 +1,18 @@
 # Addat
 
-Addat is a single-user habit tracker and weekly planner. Track daily habits, review streaks and yearly heatmaps, and manage a custom tag catalog. Specifications live in [OpenSpec](openspec/).
+Addat is a single-user habit tracker and planner. Track daily habits, review streaks and yearly heatmaps, plan weeks, set yearly milestones and manage a custom tag catalog. Specifications live in [OpenSpec](openspec/).
 
 ## Weekly planning
 
 Open `/planner` to edit the current ISO week or jump to any past or future week. Set a focus, capture notes and add dated tasks. Choosing a weekday within the week creates a one-off task. A weekday template repeats automatically from its first date. Rename, complete or skip a single occurrence independently. Stopping a template keeps completed and individually renamed work as one-offs unless skipped.
 
-Configure `OWNER_TIME_ZONE` with an IANA time zone and use the same owner and Firestore configuration as the tracker. See the [planner API and rollout notes](docs/api-reference.md#weekly-planner). Yearly milestones, planner tags and habit integration remain future work.
+Configure `OWNER_TIME_ZONE` with an IANA time zone and use the same owner and Firestore configuration as the tracker. See the [planner API and rollout notes](docs/api-reference.md#weekly-planner).
+
+## Yearly milestones
+
+Choose **Year** in Planner to add a goal with optional notes and a target date. The list shows dated goals first and marks open goals overdue after their target date in the owner's time zone. Check or reopen a goal in any year. Use **Move** to change its year and replace or explicitly clear the date. Unfinished goals stay in their original year. Switching views remembers each selection until you leave Planner. Reload opens the current week.
+
+Milestones are independent of weekly tasks, habits and tags. Planner tag assignment and habit integration remain future work. See the [milestone API](docs/api-reference.md#yearly-milestones).
 
 ## Firestore configuration
 

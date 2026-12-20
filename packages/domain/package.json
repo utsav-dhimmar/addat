@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./milestone": "./src/milestone.ts",
     "./planner": "./src/planner.ts",
     "./habit-calendar": "./src/habit-calendar.ts",
     "./habit-streaks": "./src/habit-streaks.ts",

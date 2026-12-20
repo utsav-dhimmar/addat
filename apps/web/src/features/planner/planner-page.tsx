@@ -5,13 +5,13 @@ import { Button } from "@repo/ui/components/button";
 import { weekDates, weekMonday } from "@repo/domain/iso-week";
 import { dateSchema, firstPlannerDate, lastPlannerDate } from "@repo/schemas/planner";
 import type { PlannerWrite } from "@repo/schemas/planner";
-import { PageHeader } from "@/layout/page-header";
+import { PlannerHeading, discard } from "@/features/planner/planner-heading";
+import { YearPanel } from "@/features/planner/year-panel";
 import { useVerifiedSession } from "@/features/auth/access-gate";
 import { useWeek, usePlannerSave } from "@/features/planner/planner-queries";
 import { PlannerDays, newTask, Templates } from "@/features/planner/planner-days";
 import { PlannerEditor } from "@/features/planner/planner-editor";
 
-const discard = () => window.confirm("Discard unsaved planner changes?");
 const range = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
   day: "numeric",
@@ -19,10 +19,39 @@ const range = new Intl.DateTimeFormat("en-GB", {
   year: "numeric",
 });
 
-/** Weekly spread scoped to the current verified observation. */
+/** Remember both selections for this visit. Only the visible panel observes its queries. */
 export function PlannerPage() {
+  const [view, setView] = useState<"Week" | "Year">("Week");
+  const [monday, setMonday] = useState<string>();
+  const [year, setYear] = useState<string>();
+  return view === "Week" ? (
+    <WeekPanel
+      initial={monday}
+      change={(selection) => {
+        setMonday(selection);
+        setView("Year");
+      }}
+    />
+  ) : (
+    <YearPanel
+      initial={year}
+      change={(selection) => {
+        setYear(selection);
+        setView("Week");
+      }}
+    />
+  );
+}
+
+function WeekPanel({
+  initial,
+  change,
+}: {
+  initial: string | undefined;
+  change: (selection: string | undefined) => void;
+}) {
   const session = useVerifiedSession();
-  const { plan, error, retry, select } = useWeek(session);
+  const { plan, error, retry, select, selected } = useWeek(session, initial);
   const mutation = usePlannerSave(session, plan?.monday ?? "");
   const [quick, setQuick] = useState(false);
   const [draft, setDraft] = useState<PlannerWrite>();
@@ -55,7 +84,14 @@ export function PlannerPage() {
   return (
     <section className="grid min-w-0 grid-cols-1 gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <PageHeader title="Planner" eyebrow={plan?.label ?? "Weekly"} />
+        <PlannerHeading
+          view="Week"
+          label={plan?.label ?? "Weekly"}
+          busy={mutation.isPending}
+          change={() => {
+            if (!draft || discard()) change(selected);
+          }}
+        />
         {plan && (
           <div className="flex max-w-full flex-wrap items-center gap-2">
             <Button

@@ -23,6 +23,15 @@ import type { TokenVerifier } from "../auth/owner-service";
 import { requireOwner } from "../auth/require-owner";
 import { connectFirestore } from "../firestore";
 import { plannerRepository, PlannerError } from "./planner-repository";
+import { milestoneRepository } from "./milestone-repository";
+import {
+  milestoneQuerySchema,
+  milestoneParamsSchema,
+  milestoneYearSchema,
+  milestoneResultSchema,
+  saveMilestoneSchema,
+  removeMilestoneSchema,
+} from "@repo/schemas/milestone";
 
 const meta = { tags: ["Planner"], security: [{ firebaseBearer: [] }] };
 const content = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
@@ -38,6 +47,42 @@ const errors = {
 };
 const saved = { description: "Saved revision", content: content(resultSchema) };
 const update = { 200: saved, ...errors };
+const milestonePath = "/planner/milestones/{milestoneId}";
+const milestoneSaved = { description: "Saved revision", content: content(milestoneResultSchema) };
+const milestones = createRoute({
+  ...meta,
+  method: "get",
+  operationId: "getMilestones",
+  path: "/planner/milestones",
+  description:
+    "List milestones for a calendar year (0100–9999). Defaults to the current owner year.",
+  request: { query: milestoneQuerySchema },
+  responses: {
+    200: { description: "One calendar year", content: content(milestoneYearSchema) },
+    400: errors[400],
+    401: errors[401],
+    403: errors[403],
+    503: errors[503],
+  },
+});
+const saveMilestone = createRoute({
+  ...meta,
+  method: "put",
+  operationId: "saveMilestone",
+  path: milestonePath,
+  description:
+    "Use revision zero to create or the saved revision to replace. A target date must be in the selected year. Moving preserves title, notes and completion.",
+  request: { params: milestoneParamsSchema, body: body(saveMilestoneSchema) },
+  responses: { 200: milestoneSaved, 201: milestoneSaved, ...errors },
+});
+const removeMilestone = createRoute({
+  ...meta,
+  method: "delete",
+  operationId: "deleteMilestone",
+  path: milestonePath,
+  request: { params: milestoneParamsSchema, query: removeMilestoneSchema },
+  responses: { 204: { description: "Deleted" }, ...errors },
+});
 const taskParams = z.object({ taskId: taskIdSchema });
 const templateParams = z.object({ templateId: uuidSchema });
 const read = createRoute({
@@ -141,6 +186,28 @@ export function createPlannerRoutes(
   });
   const repo = async (c: Context<WorkerEnv>) =>
     plannerRepository(await connect(c.env), c.get("authUser").uid);
+  const yearly = async (c: Context<WorkerEnv>) =>
+    milestoneRepository(await connect(c.env), c.get("authUser").uid);
+  app.openapi(milestones, async (c) => {
+    const calendar = c.get("habitCalendar");
+    const today = calendar.date(now());
+    const year = c.req.valid("query").year ?? today.slice(0, 4);
+    return c.json(await (await yearly(c)).read(year, today, calendar.timeZone), 200);
+  });
+  app.openapi(saveMilestone, async (c) => {
+    const value = c.req.valid("json");
+    const result = await (await yearly(c)).write(c.req.valid("param").milestoneId, value);
+    return value.revision === 0 ? c.json(result, 201) : c.json(result, 200);
+  });
+  app.openapi(removeMilestone, async (c) => {
+    await (
+      await yearly(c)
+    ).write(c.req.valid("param").milestoneId, {
+      deleted: true,
+      revision: Number(c.req.valid("query").revision),
+    });
+    return c.body(null, 204);
+  });
   const write = async (c: Context<WorkerEnv>, w: PlannerWrite) =>
     (await repo(c)).write(w, () => c.get("habitCalendar").date(now()));
   app.openapi(read, async (c) => {

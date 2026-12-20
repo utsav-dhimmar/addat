@@ -1,3 +1,5 @@
+import { yearOptions, useYear, useMilestoneSave } from "@/features/planner/milestone-queries";
+import { readYear } from "@/features/planner/milestone-client";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClientProvider, focusManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -101,4 +103,105 @@ it("retries entry, pins the week across midnight and reloads Today", async () =>
   await waitFor(() => expect(result.current.plan?.monday).toBe(next));
   await act(async () => late?.(Response.json(plan)));
   expect(result.current.plan?.monday).toBe(next);
+});
+const year = { year: "2027", today: "2027-12-31", timeZone: "UTC", milestones: [] };
+it("rejects cancelled, malformed and mismatched yearly reads", async () => {
+  const api = vi.fn(async () => Response.json(year)).mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal("fetch", api);
+  await expect(readYear(s, s.signal)).rejects.toThrow();
+  await expect(readYear(s, s.signal, "2028")).rejects.toThrow();
+  await expect(readYear(s, AbortSignal.abort())).rejects.toThrow();
+  expect(api).toHaveBeenCalledTimes(2);
+});
+it("discovers the owner year, retries and keeps it pinned at New Year until This year", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-12-31T23:59:59Z"));
+  const api = vi.fn<typeof fetch>(async () => Response.json(year)).mockRejectedValueOnce(Error());
+  vi.stubGlobal("fetch", api);
+  const client = testQueryClient();
+  const { result } = renderHook(() => useYear(s), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await waitFor(() => expect(result.current.error).toBe(true));
+  await act(async () => {
+    await result.current.retry();
+  });
+  await waitFor(() => expect(result.current.selected).toBe("2027"));
+  expect(yearOptions(s, "2027").staleTime).toBe(60000);
+  expect(rollover(year, Date.now())).toBe(2000);
+  clock.mockReturnValue(Date.parse("2028-01-01T00:00:01Z"));
+  const today = "2028-01-01";
+  api.mockResolvedValueOnce(Response.json({ ...year, today }));
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await waitFor(() => expect(result.current.plan?.today).toBe(today));
+  expect(result.current.selected).toBe("2027");
+  expect(api.mock.calls.at(-1)?.[0]).toBe("/api/planner/milestones?year=2027");
+  let late: ((response: Response) => void) | undefined;
+  api.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        late = resolve;
+      }),
+  );
+  act(() => result.current.select("2026"));
+  await waitFor(() => expect(late).toBeDefined());
+  api.mockResolvedValueOnce(Response.json({ ...year, today, year: "2028" }));
+  act(() => result.current.select());
+  await waitFor(() => expect(result.current.selected).toBe("2028"));
+  await act(async () => late?.(Response.json({ ...year, year: "2026" })));
+  expect(result.current.plan?.year).toBe("2028");
+});
+it("refreshes only affected years, preserving a confirmed move when the source refresh fails", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-12-31T12:00:00Z"));
+  const client = testQueryClient();
+  const id = crypto.randomUUID();
+  const item = {
+    id,
+    year: "2027",
+    revision: 1,
+    title: "Run",
+    targetDate: null,
+    done: false,
+    notes: "",
+  };
+  const source = yearOptions(s, "2027").queryKey;
+  const destination = yearOptions(s, "2028").queryKey;
+  client.setQueryData(source, { ...year, milestones: [item] });
+  client.setQueryData(destination, { ...year, year: "2028" });
+  const other = [
+    datedOptions(s, monday).queryKey,
+    [...s.key, "tags"],
+    [...s.key, "habits"],
+    yearOptions(s, "2026").queryKey,
+  ];
+  other.forEach((key) => client.setQueryData(key, {}));
+  const api = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ revision: 2 }))
+    .mockRejectedValueOnce(Error());
+  vi.stubGlobal("fetch", api);
+  const { result } = renderHook(
+    () => ({ save: useMilestoneSave(s, "2027"), view: useYear(s, "2027") }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await act(async () =>
+    result.current.save.mutate({
+      id,
+      value: { year: "2028", revision: 1, title: "Run", targetDate: null, done: false, notes: "" },
+    }),
+  );
+  await waitFor(() => expect(result.current.save.isSuccess).toBe(true));
+  expect(result.current.view.error).toBe(true);
+  expect(result.current.view.plan?.milestones).toEqual([]);
+  expect(client.getQueryData(destination)?.milestones).toMatchObject([{ id, revision: 2 }]);
+  expect(client.getQueryState(destination)?.isInvalidated).toBe(true);
+  for (const key of other) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
 });

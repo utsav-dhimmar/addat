@@ -12,14 +12,14 @@ const prefix = (s: VerifiedSession) => [...s.key, "planner"] as const;
 const key = (s: VerifiedSession, monday: string) => [...prefix(s), monday] as const;
 
 /** A timer can request an updated date but cannot set the Today marker itself. */
-export function rollover(plan: Plan | undefined, now: number) {
+export function rollover(plan: Pick<Plan, "today" | "timeZone"> | undefined, now: number) {
   if (!plan) return false;
   const day = ownerDay(now, plan.timeZone);
   if (day.date > plan.today) return now - day.start < 300000 ? 60000 : false;
   return day.end - now + 1000;
 }
 
-const crossed = (data: Plan | undefined) =>
+export const crossed = (data: Pick<Plan, "today" | "timeZone"> | undefined) =>
   data && ownerDay(Date.now(), data.timeZone).date > data.today ? ("always" as const) : true;
 
 /** Keep fresh cache hits unless the owner date has changed while away. */
@@ -36,9 +36,9 @@ export function datedOptions(session: VerifiedSession, monday: string) {
 }
 
 /** Only entry and Today use the undated endpoint. Pin the returned week thereafter. */
-export function useWeek(session: VerifiedSession) {
+export function useWeek(session: VerifiedSession, initial?: string) {
   const client = useQueryClient();
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(initial);
   const [visit, setVisit] = useState(0);
   function select(date?: string) {
     if (!date) setVisit((v) => v + 1);
@@ -63,6 +63,7 @@ export function useWeek(session: VerifiedSession) {
   const pinned = useQuery({ ...datedOptions(session, selected ?? "pending"), enabled: !!selected });
   const query = selected ? pinned : current;
   return {
+    selected,
     plan: selected ? pinned.data : undefined,
     error: query.isError,
     retry: () => query.refetch(),

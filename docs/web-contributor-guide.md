@@ -178,3 +178,9 @@ For non-obvious private logic, name the invariant in a short comment:
 The entry and Today lookup is under `[...session.key, "planner", "current", visit]`. It seeds the dated key `[...session.key, "planner", monday]` and leaves that Monday pinned. Dated reads are fresh for 60 seconds. Query timers and focus checks use the returned time zone to request a refreshed Today marker without moving the selection. No effect initiates requests.
 
 A move refreshes the origin and destination. A schedule change invalidates every planner week because each read includes template management data. Conflict refreshes leave the original draft and its revision available for review. Session teardown cancels requests and removes the protected prefix.
+
+## Yearly milestone queries
+
+Week and Year keep independent selections while Planner is mounted. Only the active panel observes its queries. Year entry and This year use `[...session.key, "milestones", "current", visit]`. The API's owner calendar year seeds `[...session.key, "milestones", year]`, which stays fresh for 60 seconds. Query timers, focus and remount checks refresh the pinned year across owner midnight. Only the returned date determines overdue labels.
+
+Keep milestone keys separate from weekly schedule invalidation. Confirmed writes update the cached list before refreshing the active year. A move also invalidates the destination. A failed refresh leaves the confirmed result visible. A missing record or revision conflict triggers a refresh for comparison while retaining the draft. The shared transport and verified session handle cancellation and teardown.

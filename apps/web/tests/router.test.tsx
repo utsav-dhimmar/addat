@@ -41,7 +41,10 @@ describe("app routes", () => {
     const main = within(screen.getByRole("main"));
     expect(main.getByRole("link", { name: "Track habits" })).toHaveAttribute("href", "/habits");
     expect(main.getByRole("link", { name: /^Habits / })).toHaveAttribute("href", "/habits");
-    expect(main.getByRole("link", { name: /^Planner / })).toHaveAttribute("href", "/planner");
+    expect(main.getByRole("link", { name: /^Planner .*yearly milestones/ })).toHaveAttribute(
+      "href",
+      "/planner",
+    );
     expect(main.getByRole("link", { name: /^Tags / })).toHaveAttribute("href", "/tags");
     expect(await screen.findByRole("link", { name: /view service status/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /about this app/i })).toBeInTheDocument();
@@ -49,6 +52,8 @@ describe("app routes", () => {
 
   it("renders the about view at /about", async () => {
     renderAt("/about");
+    expect(await screen.findByText(/repeating tasks and yearly milestones/)).toBeVisible();
+    expect(screen.queryByText("Still to come")).toBeNull();
 
     expect(await screen.findByRole("heading", { name: "About" })).toBeInTheDocument();
     expect(screen.getByText(/correct earlier entries/)).toBeInTheDocument();
