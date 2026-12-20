@@ -27,7 +27,7 @@ A fresh visit queries the current week without a date. Pin the returned Monday f
 
 ### Store independent records and derive occurrences
 
-Follow [ADR 0001](../../../docs/adr/0001-resolve-weekday-templates-by-date.md). Use owner-scoped collections below `planners/{firestoreOwnerKey(uid)}`. Use the existing string-field envelope with validated JSON payloads and a separate indexed ISO date field for dated records. Separate records avoid rewriting an entire plan when a checkbox changes.
+Follow [ADR 0001](../../../../docs/adr/0001-resolve-weekday-templates-by-date.md). Use owner-scoped collections below `planners/{firestoreOwnerKey(uid)}`. Use the existing string-field envelope with validated JSON payloads and a separate indexed ISO date field for dated records. Separate records avoid rewriting an entire plan when a checkbox changes.
 
 | Collection | Key                                                      | Contents                                                                                                                  |
 | ---------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |

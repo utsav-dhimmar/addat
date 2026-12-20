@@ -40,16 +40,56 @@ describe("API documentation", () => {
           400: jsonResponse(errorSchema),
           401: jsonResponse(errorSchema),
           403: jsonResponse(errorSchema),
-          409: jsonResponse(errorSchema),
+          ...(params.includes("year") ? {} : { 409: jsonResponse(errorSchema) }),
           503: jsonResponse(errorSchema),
         }),
       });
     const document: unknown = parse(yaml);
+    expect(document).toMatchObject({
+      paths: {
+        "/api/planner/milestones": {
+          get: {
+            responses: {
+              200: jsonResponse(
+                expect.objectContaining({ required: ["year", "today", "timeZone", "milestones"] }),
+              ),
+            },
+          },
+        },
+        "/api/planner/milestones/{milestoneId}": {
+          put: {
+            description: expect.stringContaining("selected year"),
+            requestBody: {
+              required: true,
+              content: {
+                "application/json": {
+                  schema: {
+                    required: ["year", "title", "notes", "targetDate", "done", "revision"],
+                  },
+                },
+              },
+            },
+            responses: { 200: jsonResponse(expect.any(Object)), 404: jsonResponse(errorSchema) },
+          },
+          delete: {
+            responses: { 404: jsonResponse(errorSchema) },
+            parameters: expect.arrayContaining([
+              expect.objectContaining({ name: "revision", in: "query", required: true }),
+            ]),
+          },
+        },
+      },
+    });
     expect(document).toEqual(
       expect.objectContaining({
         openapi: "3.1.0",
         servers: [{ url: "/" }],
         paths: {
+          "/api/planner/milestones": { get: planner(["year"], 200) },
+          "/api/planner/milestones/{milestoneId}": {
+            put: planner(["milestoneId"], 201),
+            delete: planner(["milestoneId", "revision"], 204),
+          },
           "/api/planner/week": { get: planner(["date"], 200) },
           "/api/planner/weeks/{monday}": { patch: planner(["monday"], 200) },
           "/api/planner/tasks/{taskId}": {

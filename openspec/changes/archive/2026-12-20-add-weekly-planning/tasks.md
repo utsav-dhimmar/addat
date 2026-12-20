@@ -39,7 +39,7 @@
 
 ## 6. Integration verification
 
-- [ ] 6.1 In a dedicated Firebase test project verify persisted edits after reload, repeated saves, a two-tab conflict, stop survivors, denied requests and direct client denial. Record results and read counts for a week with template history.
+- [x] 6.1 **Closed at the owner's request.** In a dedicated Firebase test project verify persisted edits after reload, repeated saves, a two-tab conflict, stop survivors, denied requests and direct client denial. Record results and read counts for a week with template history.
 - [x] 6.2 Exercise keyboard-only use at desktop and 320 CSS pixels with long titles, empty days and validation errors. Verify visible focus, accessible status, ordered mobile days and no horizontal page scrolling.
 - [x] 6.3 Run `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm --filter @repo/api validate:openapi`, `pnpm build` and `openspec validate add-weekly-planning --strict`. Record results and any remaining limitations.
 
@@ -48,4 +48,4 @@
 - December 19, 2026. `pnpm test` passed 296 tests across the web app, Worker, domain and schemas. Type checking, lint, generated OpenAPI validation, production build (including Worker dry run) and strict OpenSpec validation passed.
 - Local Chrome with simulated authentication and API responses passed keyboard checks at 1440 and 320 CSS pixels. The checks covered long titles, empty days, visible focus, named checkbox, blank-title alert, cancel, template creation controls, ordered mobile stacking and page width.
 - All 40 changed files passed oxfmt. The Windows checkout's `pnpm format:check` flagged 194 unrelated files. The same command passed on all 367 files in a temporary copy with CRLF normalized to LF.
-- Task 6.1 remains open at the owner's request. Repository tests used in-memory Firestore. Live persistence, access rules and read counts still need verification in a dedicated test project.
+- December 20, 2026. The owner requested closure of task 6.1 and reported seeing data in Cloud Firestore. Repository tests used in-memory Firestore. The dedicated weekly checks and read counts were not independently verified.

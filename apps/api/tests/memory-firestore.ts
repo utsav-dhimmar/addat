@@ -72,6 +72,27 @@ export function memoryFirestore() {
         return {};
       }
       if (path.startsWith("/planners/") && path.endsWith(":runQuery")) {
+        const yearly = z
+          .object({
+            structuredQuery: z.object({
+              from: z.tuple([z.object({ collectionId: z.literal("milestones") })]),
+              where: z.object({
+                fieldFilter: z.object({
+                  field: z.object({ fieldPath: z.literal("year") }),
+                  op: z.literal("EQUAL"),
+                  value: z.object({ stringValue: z.string() }),
+                }),
+              }),
+            }),
+          })
+          .safeParse(body);
+        if (yearly.success) {
+          const year = yearly.data.structuredQuery.where.fieldFilter.value.stringValue;
+          const prefix = documents + path.slice(0, -9) + "/milestones/";
+          return [...data.values()]
+            .filter((doc) => doc.name.startsWith(prefix) && doc.fields.year?.stringValue === year)
+            .map((document) => ({ document }));
+        }
         const { structuredQuery: q } = z
           .object({
             transaction: z.string(),

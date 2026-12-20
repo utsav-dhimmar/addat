@@ -24,7 +24,7 @@ const destinations = [
     to: "/planner",
     name: "Planner",
     icon: CalendarDays,
-    description: "Set a weekly focus and plan daily tasks.",
+    description: "Plan your week and track yearly milestones.",
     soon: false,
   },
   {

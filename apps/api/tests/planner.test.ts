@@ -11,6 +11,9 @@ const date = "2026-12-28",
 const task = "/tasks/" + id,
   template = "/templates/" + id;
 const routes = [
+  ["GET", "/milestones"],
+  ["PUT", "/milestones/" + id],
+  ["DELETE", "/milestones/" + id],
   ["GET", "/week"],
   ["PATCH", "/weeks/" + date],
   ["PUT", task],
@@ -19,13 +22,13 @@ const routes = [
   ["PATCH", template],
   ["PUT", template + "/occurrences/" + date],
 ] as const;
-function fixture() {
+function fixture(instant = "2026-12-27T22:00:00Z", config = env) {
   const { db } = memoryFirestore();
   const open = vi.fn(async () => db);
   const app = createPlannerRoutes(
     async (sub) => ({ sub }),
     open,
-    () => new Date("2026-12-27T22:00:00Z"),
+    () => new Date(instant),
   );
   function request(
     method: string,
@@ -44,7 +47,7 @@ function fixture() {
         },
         ...(value ? { body: JSON.stringify(value) } : {}),
       },
-      { ...env, OWNER_TIME_ZONE: zone },
+      { ...config, OWNER_TIME_ZONE: zone },
     );
   }
   return { request, open };
@@ -61,6 +64,53 @@ it.each(routes)("protects %s %s before storage", async (method, path) => {
   }
   expect((await request(method, path, undefined, "owner", "bad")).status).toBe(503);
   expect(open).not.toHaveBeenCalled();
+  const missing = fixture(undefined, { ...env, FIREBASE_PROJECT_ID: "" });
+  expect((await missing.request(method, path)).status).toBe(503);
+  expect(missing.open).not.toHaveBeenCalled();
+});
+const milestone = "/milestones/" + id;
+const goal = { year: "2027", title: "Race", notes: "", targetDate: null, done: false, revision: 0 };
+it("keeps calendar years independent of the current ISO week and validates replacements", async () => {
+  const { request } = fixture("2026-12-31T20:00:00Z");
+  const year = () => request("GET", "/milestones");
+  expect(await (await year()).json()).toMatchObject({
+    today: "2027-01-01",
+    year: "2027",
+    milestones: [],
+  });
+  expect(await (await request("GET", "/week")).json()).toMatchObject({ monday: "2026-12-28" });
+  expect((await request("GET", "/milestones?year=27")).status).toBe(400);
+  expect((await request("DELETE", milestone + "?revision=1")).status).toBe(404);
+  for (const extra of [{ targetDate: "2028-01-01" }, { year: "0099" }, { ownerId: "x" }])
+    expect((await request("PUT", milestone, { ...goal, ...extra })).status).toBe(400);
+  expect((await request("PUT", milestone, goal)).status).toBe(201);
+  expect((await request("PUT", milestone, goal)).status).toBe(409);
+  expect(await (await year()).json()).toMatchObject({ milestones: [{ id, revision: 1 }] });
+  const moved = await request("PUT", milestone, { ...goal, year: "2028", revision: 1 });
+  expect(moved.status).toBe(200);
+  expect(await moved.json()).toEqual({ revision: 2 });
+  expect(await (await year()).json()).toMatchObject({ milestones: [] });
+  expect(await (await request("GET", "/milestones?year=2028")).json()).toMatchObject({
+    milestones: [{ id, revision: 2 }],
+  });
+  expect((await request("DELETE", milestone + "?revision=0")).status).toBe(400);
+  const removed = await request("DELETE", milestone + "?revision=2");
+  expect(removed.status).toBe(204);
+  expect(await removed.text()).toBe("");
+  expect((await request("PUT", milestone, goal)).status).toBe(409);
+});
+it("returns safe service errors on every milestone endpoint", async () => {
+  const { request, open } = fixture();
+  open.mockRejectedValue(Error("secret"));
+  for (const response of [
+    await request("GET", "/milestones"),
+    await request("PUT", milestone, goal),
+    await request("DELETE", milestone + "?revision=1"),
+  ]) {
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).not.toContain("secret");
+  }
 });
 it("uses the API date, persists writes and classifies failures", async () => {
   const { request, open } = fixture();

@@ -2,7 +2,7 @@
 
 ## Implementation status
 
-Recorded on 2026-12-06, updated 2026-12-19. Custom Tags, the daily habit tracker, streaks and the yearly heatmap are complete, so every step of the build sequence below has shipped. Check `openspec list --json` and the source before starting work. Approved OpenSpec artifacts govern implementation. The archived [`refactor-web-architecture-and-navigation`](../openspec/changes/archive/2026-12-12-refactor-web-architecture-and-navigation/proposal.md) change reorganized the web app without adding product features.
+Recorded on 2026-12-06, updated 2026-12-20. Custom Tags, the daily habit tracker, streaks and the yearly heatmap are complete, so every step of the build sequence below has shipped. Check `openspec list --json` and the source before starting work. Approved OpenSpec artifacts govern implementation. The archived [`refactor-web-architecture-and-navigation`](../openspec/changes/archive/2026-12-12-refactor-web-architecture-and-navigation/proposal.md) change reorganized the web app without adding product features.
 
 - **Custom Tags.** The owner can list, create, rename, recolor, and delete tags at `/tags`. The catalog seeds five starter tags once per owner. See the [Custom Tags spec](../openspec/specs/custom-tags/spec.md) and the archived [implementation](../openspec/changes/archive/2026-12-04-add-custom-tags/proposal.md) and [refactor](../openspec/changes/archive/2026-12-04-refactor-custom-tags/proposal.md).
 - **Reusable foundations.** Use the existing [owner guard](../apps/api/src/auth/require-owner.ts), [Firestore REST adapter](../apps/api/src/firestore.ts), [generated OpenAPI setup](../apps/api/src/index.ts), and [session-scoped TanStack Query pattern](../apps/web/src/features/tags/tag-queries.ts). Keep shared validation in `packages/schemas` and pure calendar and streak logic in `packages/domain`. See the [web contributor guide](web-contributor-guide.md) for transport and cache ownership, lifetime reads and the owner-date rollover. [Firestore rules](../firestore.rules) deny direct client access.
@@ -19,9 +19,13 @@ Recorded on 2026-12-06, updated 2026-12-19. Custom Tags, the daily habit tracker
 | 3     | Add corrections, date-range history, and archiving                   | The owner can correct or clear an entry, reload a selected date range, and archive a habit while keeping its history.                                                                                                                               |
 | 4     | Add current and longest streaks, then the yearly heatmap             | Both views use the same completion rule. Corrections, clears, target changes and archiving update both. Tests cover missing days, leap day, streaks that cross January 1, the archive boundary, the owner-date rollover and access ending mid-read. |
 
+### Yearly milestones
+
+The [Year view](../apps/web/src/features/planner/year-panel.tsx) adds manually completed goals, notes, optional target dates and explicit moves to Planner. The owner calendar determines the current year and overdue labels. Week remains the initial view. See the [API and storage guide](api-reference.md#yearly-milestones). Dedicated Firebase verification remains pending for both planner views.
+
 ### Next OpenSpec change
 
-Steps 1–4 and weekly planning are implemented. Review active changes before starting any follow-up. Yearly milestones, task and habit tag assignment and habit integration remain outside weekly planning. Specify what happens to a habit’s tag reference when a catalog tag is deleted before implementing tag assignment.
+Steps 1–4, weekly planning and yearly milestones are implemented locally. Review active changes before starting any follow-up. Task and habit tag assignment and habit integration remain future work. Specify what happens to a habit’s tag reference when a catalog tag is deleted before implementing tag assignment.
 
 ### Proposed defaults for spec review
 
