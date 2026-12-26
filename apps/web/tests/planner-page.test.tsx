@@ -1,12 +1,20 @@
+import {
+  createTemplateSchema,
+  occurrenceEditSchema,
+  saveTaskSchema,
+  scheduleEditSchema,
+} from "@repo/schemas/planner";
+import type { Plan, Schedule, Task } from "@repo/schemas/planner";
 import { saveMilestoneSchema } from "@repo/schemas/milestone";
 import type { Milestone } from "@repo/schemas/milestone";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { Tag } from "@repo/schemas/tag";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 import { RouterProvider } from "@tanstack/react-router";
 import { weekDates } from "@repo/domain/iso-week";
-import type { Plan, Task } from "@repo/schemas/planner";
 import { allowOwner, authObserver, owner } from "./auth-harness";
-import { createTestRouter, renderWithQuery, testQueryClient } from "./test-utils";
+import { createTestRouter, renderWithQuery, stubFeatureFetch, testQueryClient } from "./test-utils";
 vi.mock("@/features/auth/auth-client", () => ({
   observeAuth: vi.fn(),
   signOutOfGoogle: vi.fn(),
@@ -34,6 +42,8 @@ const task: Task = {
   skipped: false,
   templateId: null,
   templateRevision: null,
+  tagIds: [],
+  tagOverride: false,
 };
 const empty: Plan = {
   today: monday,
@@ -48,16 +58,20 @@ const empty: Plan = {
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const fill = (name: string, value: string) =>
   fireEvent.change(screen.getByLabelText(name), { target: { value } });
-async function open(initial: Plan = empty) {
+async function open(initial: Plan = empty, catalog: Tag[] = []) {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-28T12:00:00Z"));
   const auth = authObserver();
   allowOwner();
   const api = vi.fn<typeof fetch>(async (_, options) =>
     Response.json(options?.method === "GET" ? initial : { revision: 2 }),
   );
+  // The catalog is read by its own request, so counts on `api` stay counts of planner calls.
+  const tags = stubFeatureFetch(
+    api,
+    vi.fn(async () => Response.json(catalog)),
+  );
   const confirm = vi.fn(() => true);
   vi.stubGlobal("confirm", confirm);
-  vi.stubGlobal("fetch", api);
   const router = createTestRouter("/planner"),
     client = testQueryClient();
   await router.load();
@@ -65,7 +79,7 @@ async function open(initial: Plan = empty) {
   expect(api).not.toHaveBeenCalled();
   act(() => auth.emit(owner));
   await screen.findByText("2026-W53", {}, { timeout: 5000 });
-  return { auth, api, confirm, router, client };
+  return { auth, api, confirm, router, client, tags };
 }
 it("navigates and clears a saved field after comparing a conflict", async () => {
   const plan = structuredClone(empty);
@@ -151,6 +165,7 @@ it("separates scheduled actions from a single date and restores skipped work", a
           { title: "Read", date },
           { title: "Review", date: "2027-01-06" },
         ],
+        tags: [],
       },
     ],
   };
@@ -253,6 +268,294 @@ it("reopens a completed occurrence before skipping, then edits a survivor as a o
   );
 });
 
+const tag = (n: number, name: string): Tag => ({
+  id: `550e8400-e29b-41d4-a716-44665544000${n}`,
+  name,
+  color: `#12345${n}`,
+});
+const work = tag(0, "work"),
+  learning = tag(1, "learning"),
+  personal = tag(2, "personal");
+const catalog = [work, learning, personal];
+const template = (tid: string, tagIds: string[], title = "Review"): Schedule => ({
+  id: tid,
+  revision: 1,
+  weekday: 3,
+  start: date,
+  stop: null,
+  titles: [{ title, date }],
+  tags: [{ date, tagIds }],
+});
+const occurrence = (tid: string, tagIds: string[], extra: Partial<Task> = {}): Task => ({
+  ...task,
+  id: tid + "_" + date,
+  title: "Review",
+  templateId: tid,
+  templateRevision: 1,
+  tagIds,
+  ...extra,
+});
+/** The list item that shows one task, found by its title. */
+function rowOf(title: string) {
+  const row = screen.getByText(title, { selector: "span" }).closest("li");
+  if (!row) throw Error("Missing row " + title);
+  return row;
+}
+/** Waits for the catalog and chooses a tag in the open editor. */
+async function choose(selected: Tag) {
+  await screen.findByRole("option", { name: selected.name });
+  fireEvent.change(screen.getByLabelText("Add a tag"), { target: { value: selected.id } });
+}
+const rejected = {
+  error: "A selected tag is no longer in your catalog. Refresh your tags and review the selection.",
+  field: "tagIds",
+};
+
+it("shows each date's tags and whether they are that date's own", async () => {
+  const one = crypto.randomUUID(),
+    two = crypto.randomUUID(),
+    three = crypto.randomUUID(),
+    four = crypto.randomUUID();
+  const plan: Plan = {
+    ...empty,
+    tasks: [
+      { ...task, tagIds: [work.id] },
+      occurrence(one, [work.id]),
+      occurrence(two, [work.id], { title: "Plan", tagOverride: true }),
+      occurrence(three, [work.id], { title: "Gone", skipped: true, tagOverride: true }),
+      occurrence(four, [work.id], { title: "Done", done: true }),
+    ],
+    templates: [one, two, three, four].map((tid) => template(tid, [work.id])),
+  };
+  await open(plan, catalog);
+  expect(await within(rowOf("Read")).findByRole("list", { name: "Tags" })).toHaveTextContent(
+    "work",
+  );
+  expect(within(rowOf("Read")).queryByText(/tags|only/)).toBeNull();
+  // The same effective set is told apart by whether it follows the template.
+  expect(within(rowOf("Review")).getByText("weekly tags")).toBeVisible();
+  expect(within(rowOf("Plan")).getByText("this date only")).toBeVisible();
+  // A skipped date still shows its tags.
+  expect(within(rowOf("Gone")).getByRole("list", { name: "Tags" })).toHaveTextContent("work");
+  expect(screen.getByRole("button", { name: "Tags once Review" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Use template tags for Plan" })).toBeVisible();
+  // Skipped and completed dates offer no assignment edit.
+  for (const name of ["Tags once Gone", "Tags once Done", "Use template tags for Gone"])
+    expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+it("changes the tags of one date without renaming it, after a reopen or a restore", async () => {
+  const tid = crypto.randomUUID();
+  const row = occurrence(tid, [work.id], { done: true });
+  const plan: Plan = { ...empty, tasks: [row], templates: [template(tid, [work.id])] };
+  const { api, confirm } = await open(plan, catalog);
+  const sent = () =>
+    api.mock.calls
+      .filter(([url, o]) => String(url).includes("/occurrences/") && o?.method === "PUT")
+      .map(([, o]) => occurrenceEditSchema.parse(JSON.parse(String(o?.body))));
+  expect(screen.queryByRole("button", { name: "Tags once Review" })).toBeNull();
+  // Each change to the row is the state the API returns once that write has saved.
+  row.done = false;
+  row.revision = 2;
+  fireEvent.click(screen.getByRole("checkbox"));
+  await screen.findByRole("button", { name: "Tags once Review" });
+  row.skipped = true;
+  row.revision = 3;
+  click("Skip");
+  await screen.findByText("Skipped");
+  expect(screen.queryByRole("button", { name: "Tags once Review" })).toBeNull();
+  row.skipped = false;
+  row.revision = 4;
+  click("Restore");
+  await screen.findByRole("button", { name: "Tags once Review" });
+
+  click("Tags once Review");
+  await screen.findByRole("button", { name: "Remove work" });
+  await choose(learning);
+  // An open tag draft warns before the week changes.
+  confirm.mockReturnValueOnce(false);
+  click("Next week");
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Remove learning" })).toBeVisible();
+  row.tagOverride = true;
+  row.revision = 5;
+  click("Save");
+  const reset = await screen.findByRole("button", { name: "Use template tags for Review" });
+  row.tagOverride = false;
+  row.revision = 6;
+  fireEvent.click(reset);
+  expect(await screen.findByText(/follow the template's tags again/)).toBeVisible();
+  expect(screen.queryByLabelText("Add a tag")).toBeNull();
+  click("Save");
+  await waitFor(() =>
+    expect(sent()).toEqual([
+      { revision: 1, templateRevision: 1, action: "complete", done: false },
+      { revision: 2, templateRevision: 1, action: "skip", skipped: true },
+      { revision: 3, templateRevision: 1, action: "skip", skipped: false },
+      { revision: 4, templateRevision: 1, action: "setTags", tagIds: [work.id, learning.id] },
+      { revision: 5, templateRevision: 1, action: "resetTags" },
+    ]),
+  );
+});
+
+it("keeps a one-off's tags on toggles and moves and sends them only when edited", async () => {
+  const plan: Plan = { ...empty, tasks: [{ ...task, tagIds: [work.id] }] };
+  const { api } = await open(plan, catalog);
+  const sent = () =>
+    api.mock.calls
+      .filter(([url, o]) => String(url).includes("/tasks/") && o?.method === "PUT")
+      .map(([, o]) => saveTaskSchema.parse(JSON.parse(String(o?.body))));
+  const saved = { title: "Read", date, done: false, revision: 1 };
+  fireEvent.click(screen.getByRole("checkbox"));
+  await waitFor(() => expect(sent()).toEqual([{ ...saved, done: true }]));
+  click("Edit Read");
+  await screen.findByRole("button", { name: "Remove work" });
+  fill("Date", "2027-01-05");
+  click("Save");
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  expect(sent()[1]).toEqual({ ...saved, date: "2027-01-05" });
+  click("Edit Read");
+  fireEvent.click(await screen.findByRole("button", { name: "Remove work" }));
+  click("Save");
+  await waitFor(() => expect(sent()).toHaveLength(3));
+  expect(sent()[2]).toEqual({ ...saved, tagIds: [] });
+  // Cancel leaves the saved selection alone.
+  click("Edit Read");
+  fireEvent.click(await screen.findByRole("button", { name: "Remove work" }));
+  click("Cancel");
+  expect(sent()).toHaveLength(3);
+});
+
+it("sets template tags at creation and from a covered date, refreshing every week", async () => {
+  const schedule: Schedule = {
+    ...template(id, [work.id]),
+    tags: [
+      { date, tagIds: [work.id] },
+      { date: "2027-01-06", tagIds: [] },
+    ],
+  };
+  const { api } = await open({ ...empty, templates: [schedule] }, catalog);
+  const calls = (method: string) =>
+    api.mock.calls.filter(
+      ([url, o]) => String(url).includes("/templates/") && o?.method === method,
+    );
+  const reads = () =>
+    api.mock.calls.filter(([url]) => String(url).includes("/planner/week")).length;
+  // Management shows each dated change by its current names.
+  expect(await screen.findByText("Tags from " + date)).toBeVisible();
+  expect(screen.getByText("Tags from 2027-01-06")).toBeVisible();
+  expect(screen.getByText("None")).toBeVisible();
+  expect(screen.getAllByRole("list", { name: "Tags" })).toHaveLength(1);
+
+  click("+ New template");
+  fill("Title", "Write");
+  fill("First date", date);
+  await choose(learning);
+  click("Save");
+  await waitFor(() => expect(calls("PUT")).toHaveLength(1));
+  expect(createTemplateSchema.parse(JSON.parse(String(calls("PUT")[0]?.[1]?.body)))).toEqual({
+    revision: 0,
+    weekday: 3,
+    start: date,
+    title: "Write",
+    tagIds: [learning.id],
+  });
+  // Creating a template is a schedule change, so the week is read again.
+  await waitFor(() => expect(reads()).toBe(2));
+
+  // A change starts from the tags in effect on the next covered date.
+  click("Change tags");
+  expect(screen.getByLabelText("Effective date")).toHaveValue(date);
+  await screen.findByRole("button", { name: "Remove work" });
+  await choose(personal);
+  click("Save");
+  await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
+  expect(scheduleEditSchema.parse(JSON.parse(String(calls("PATCH")[0]?.[1]?.body)))).toEqual({
+    revision: 1,
+    date,
+    action: "setTags",
+    tagIds: [work.id, personal.id],
+  });
+  await waitFor(() => expect(reads()).toBe(3));
+});
+
+it("keeps a draft for review when its tag was deleted, after refreshing the catalog", async () => {
+  const plan: Plan = { ...empty, tasks: [{ ...task, tagIds: [work.id] }] };
+  const { api, tags } = await open(plan, catalog);
+  const sent = () =>
+    api.mock.calls.filter(([url, o]) => String(url).includes("/tasks/") && o?.method === "PUT");
+  click("Edit Read");
+  await screen.findByRole("button", { name: "Remove work" });
+  fill("Title", "Read later");
+  // Another tab deleted the tag, so the API rejects the whole save.
+  tags.mockResolvedValueOnce(Response.json(catalog.filter((t) => t.id !== work.id)));
+  api.mockResolvedValueOnce(Response.json(rejected, { status: 400 }));
+  click("Save");
+  expect(await screen.findByRole("alert")).toHaveTextContent(rejected.error);
+  expect(await screen.findByRole("button", { name: "Remove unavailable tag" })).toBeVisible();
+  expect(screen.getByText(/1 selected tag is no longer in your catalog/)).toBeVisible();
+  expect(screen.getByLabelText("Title")).toHaveValue("Read later");
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  expect(tags).toHaveBeenCalledTimes(2);
+  // Nothing is sent again until the owner has reviewed the selection.
+  expect(sent()).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Remove unavailable tag" }));
+  click("Save");
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  expect(saveTaskSchema.parse(JSON.parse(String(sent()[1]?.[1]?.body)))).toEqual({
+    title: "Read later",
+    date,
+    done: false,
+    revision: 1,
+    tagIds: [],
+  });
+});
+
+it("compares a single-date tag draft with the latest saved tags after a conflict", async () => {
+  const tid = crypto.randomUUID();
+  const row = occurrence(tid, [work.id]);
+  const plan: Plan = { ...empty, tasks: [row], templates: [template(tid, [work.id])] };
+  const { api } = await open(plan, catalog);
+  click("Tags once Review");
+  await choose(learning);
+  // Another save changed the template meanwhile.
+  const schedule = plan.templates[0];
+  if (!schedule) throw Error("Missing template");
+  schedule.revision = 2;
+  schedule.tags = [{ date, tagIds: [personal.id] }];
+  row.templateRevision = 2;
+  row.revision = 2;
+  row.tagIds = [personal.id];
+  row.tagOverride = true;
+  api.mockResolvedValueOnce(Response.json({}, { status: 409 }));
+  click("Save");
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    "The plan changed. Review the latest saved value before continuing.",
+  );
+  expect(alert).toHaveTextContent("Review, " + date + ", Open");
+  expect(await within(alert).findByRole("list", { name: "Tags" })).toHaveTextContent("personal");
+  expect(alert).toHaveTextContent("this date only");
+  // The draft is kept for review and cannot overwrite the newer state.
+  expect(screen.getByRole("button", { name: "Remove learning" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+});
+
+it.each([401, 403])("drops a tag draft and its private labels on %s", async (status) => {
+  const plan: Plan = { ...empty, tasks: [{ ...task, tagIds: [work.id] }] };
+  const { api, client } = await open(plan, catalog);
+  click("Edit Read");
+  await screen.findByRole("button", { name: "Remove work" });
+  await choose(learning);
+  api.mockResolvedValueOnce(Response.json({}, { status }));
+  click("Save");
+  await waitFor(() => expect(screen.queryByText("Read")).toBeNull());
+  expect(screen.queryByText("work")).toBeNull();
+  expect(screen.queryByText("learning")).toBeNull();
+  expect(screen.queryByLabelText("Title")).toBeNull();
+  expect(client.getQueriesData({ queryKey: ["planner-session", "owner"] })).toHaveLength(0);
+});
+
 const goal: Milestone = {
   id,
   year: "2028",
@@ -261,9 +564,15 @@ const goal: Milestone = {
   targetDate: "2028-02-29",
   revision: 1,
   done: false,
+  tagIds: [],
 };
-async function annual(items: Milestone[] = [goal], current = "2028", failure = false) {
-  const harness = await open();
+async function annual(
+  items: Milestone[] = [goal],
+  current = "2028",
+  failure = false,
+  tagsForYear: Tag[] = [],
+) {
+  const harness = await open(empty, tagsForYear);
   const { api } = harness;
   const records = new Map(items.map((item) => [item.id, item]));
   api.mockImplementation(async (url, options) => {
@@ -286,7 +595,15 @@ async function annual(items: Milestone[] = [goal], current = "2028", failure = f
     }
     const value = saveMilestoneSchema.parse(JSON.parse(String(options?.body)));
     const revision = value.revision + 1;
-    records.set(key, { id: key, ...value, revision });
+    // As the API does: an omitted selection keeps the one that was saved before.
+    const confirmed = records.get(key);
+    records.set(key, {
+      ...confirmed,
+      ...value,
+      id: key,
+      revision,
+      tagIds: value.tagIds ?? confirmed?.tagIds ?? [],
+    });
     return Response.json({ revision });
   });
   if (failure) api.mockRejectedValueOnce(Error("offline"));
@@ -524,3 +841,146 @@ it.each(["replace", "sign out", "leave", "401", "403"])(
     expect(client.getQueriesData({ queryKey: ["planner-session", "owner"] })).toHaveLength(0);
   },
 );
+
+/** Every milestone save the page sent, in order, as the API would read it. */
+const saves = (api: Mock<typeof fetch>) =>
+  api.mock.calls
+    .filter(([, options]) => options?.method === "PUT")
+    .map(([, options]) => saveMilestoneSchema.parse(JSON.parse(String(options?.body))));
+const labels = () => screen.getByRole("list", { name: "Tags" });
+
+it("shows milestone tags and keeps them on toggles and moves, sending them only when edited", async () => {
+  const trip = { ...goal, targetDate: null, tagIds: [work.id] };
+  const { api, records } = await annual([trip], "2028", false, catalog);
+  expect(await screen.findByRole("list", { name: "Tags" })).toHaveTextContent("work");
+
+  // A toggle leaves the tags out and the confirmed cache keeps them.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Race" }));
+  await screen.findByText("1 of 1 done");
+  expect(saves(api)).toEqual([
+    {
+      year: "2028",
+      title: "Race",
+      notes: "Training",
+      targetDate: null,
+      done: true,
+      revision: 1,
+    },
+  ]);
+  expect(labels()).toHaveTextContent("work");
+
+  // So does a move, to both years that are refreshed.
+  click("Move Race");
+  fill("Destination year", "2029");
+  click("Move milestone");
+  await screen.findByText("Moved to 2029");
+  expect(saves(api)[1]).toMatchObject({ year: "2029", done: true, revision: 2 });
+  expect(saves(api)[1]).not.toHaveProperty("tagIds");
+  expect(records.get(id)).toMatchObject({ year: "2029", tagIds: [work.id], done: true });
+  click("Next year");
+  await screen.findByText("1 of 1 done");
+  expect(await screen.findByRole("list", { name: "Tags" })).toHaveTextContent("work");
+
+  // An edit that does not touch the selection omits it; removing the tag clears it.
+  click("Edit Race");
+  await screen.findByRole("button", { name: "Remove work" });
+  fill("Notes", "More");
+  click("Save");
+  await waitFor(() => expect(saves(api)).toHaveLength(3));
+  expect(saves(api)[2]).toMatchObject({ notes: "More" });
+  expect(saves(api)[2]).not.toHaveProperty("tagIds");
+  expect(labels()).toHaveTextContent("work");
+  click("Edit Race");
+  fireEvent.click(await screen.findByRole("button", { name: "Remove work" }));
+  click("Save");
+  await waitFor(() => expect(saves(api)).toHaveLength(4));
+  expect(saves(api)[3]).toMatchObject({ tagIds: [] });
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Tags" })).toBeNull());
+
+  // A new milestone can start with tags.
+  click("Add milestone");
+  fill("Title", "Trip");
+  await choose(learning);
+  click("Save");
+  await screen.findByText("Trip");
+  expect(saves(api)[4]).toMatchObject({ title: "Trip", revision: 0, tagIds: [learning.id] });
+});
+
+it("keeps confirmed tags when reopening succeeds but refreshing the year fails", async () => {
+  const { api, records } = await annual(
+    [
+      { ...goal, done: true, tagIds: [work.id] },
+      { ...goal, id: crypto.randomUUID(), title: "Trip", targetDate: null },
+    ],
+    "2028",
+    false,
+    catalog,
+  );
+  await screen.findByRole("list", { name: "Tags" });
+  const forward = api.getMockImplementation();
+  if (!forward) throw Error("Missing milestone handler");
+  api.mockImplementationOnce(forward).mockRejectedValueOnce(Error("offline"));
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Race" }));
+  await screen.findByText(/Could not refresh this year/);
+  expect(screen.getByText("0 of 2 done")).toBeVisible();
+  expect(screen.getByText("Overdue")).toBeVisible();
+  expect(screen.getByRole("list", { name: "Tags" })).toHaveTextContent("work");
+  expect(
+    screen.getAllByRole("checkbox").map((control) => control.parentElement?.textContent),
+  ).toEqual(["Race", "Trip"]);
+  expect(saves(api)).toHaveLength(1);
+  expect(saves(api)[0]).not.toHaveProperty("tagIds");
+
+  click("Retry");
+  await waitFor(() => expect(screen.queryByText(/Could not refresh this year/)).toBeNull());
+  expect(saves(api)).toHaveLength(1);
+  expect(records.get(id)).toMatchObject({
+    done: false,
+    tagIds: [work.id],
+    targetDate: goal.targetDate,
+  });
+});
+
+it("keeps a milestone draft for review when its tag was deleted, after refreshing the catalog", async () => {
+  const { api, tags } = await annual([{ ...goal, tagIds: [work.id] }], "2028", false, catalog);
+  click("Edit Race");
+  await screen.findByRole("button", { name: "Remove work" });
+  fill("Title", "My race");
+  await choose(learning);
+  tags.mockResolvedValueOnce(Response.json(catalog.filter((t) => t.id !== work.id)));
+  api.mockResolvedValueOnce(Response.json(rejected, { status: 400 }));
+  click("Save");
+  expect(await screen.findByRole("alert")).toHaveTextContent(rejected.error);
+  expect(await screen.findByRole("button", { name: "Remove unavailable tag" })).toBeVisible();
+  expect(screen.getByLabelText("Title")).toHaveValue("My race");
+  expect(screen.getByRole("button", { name: "Remove learning" })).toBeVisible();
+  expect(saves(api)).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Remove unavailable tag" }));
+  click("Save");
+  await screen.findByText("My race");
+  expect(saves(api)[1]).toMatchObject({ title: "My race", tagIds: [learning.id] });
+});
+
+it("compares a tag draft with the latest saved tags after a competing edit", async () => {
+  const { api, records } = await annual([{ ...goal, tagIds: [work.id] }], "2028", false, catalog);
+  click("Edit Race");
+  await screen.findByRole("button", { name: "Remove work" });
+  await choose(learning);
+  records.set(id, { ...goal, notes: "Other tab", tagIds: [personal.id], revision: 2 });
+  api.mockResolvedValueOnce(Response.json({}, { status: 409 }));
+  click("Save");
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Another save changed this milestone.");
+  expect(await within(alert).findByRole("list", { name: "Tags" })).toHaveTextContent("personal");
+  expect(screen.getByRole("button", { name: "Remove learning" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  click("Keep my draft");
+  click("Save");
+  await screen.findByText("Race");
+  expect(records.get(id)).toMatchObject({
+    notes: "Training",
+    tagIds: [work.id, learning.id],
+    revision: 3,
+  });
+});

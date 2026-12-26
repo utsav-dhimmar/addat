@@ -1,12 +1,8 @@
 import { createTagSchema, normalizeTagName, tagSchema } from "@repo/schemas/tag";
 import type { CreateTag, Tag, UpdateTag } from "@repo/schemas/tag";
-import {
-  FirestoreError,
-  firestoreOwnerKey,
-  listFirestoreCollection,
-  runFirestoreTransaction,
-} from "../firestore";
+import { FirestoreError, listFirestoreCollection, runFirestoreTransaction } from "../firestore";
 import type { Firestore, FirestoreDocument, FirestoreWrite } from "../firestore.types";
+import { tagCatalogPath } from "./tag-lookup";
 import type { TagRepository } from "./tag-repository.types";
 
 const starters: CreateTag[] = [
@@ -53,7 +49,7 @@ function writeDocument(
  * Storage and decoding errors propagate to the route as service failures.
  */
 export function createTagRepository(db: Firestore, uid: string): TagRepository {
-  const path = `/tagCatalogs/${firestoreOwnerKey(uid)}`;
+  const path = tagCatalogPath(uid);
   const root = db.documents + path;
   const tagPath = (id: string) => `${root}/tags/${id}`;
 

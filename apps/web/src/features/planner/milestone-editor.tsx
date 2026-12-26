@@ -3,16 +3,21 @@ import { EditorDialog } from "@repo/ui/components/editor-dialog";
 import { Button } from "@repo/ui/components/button";
 import type { Milestone, MilestoneYear } from "@repo/schemas/milestone";
 import { saveMilestoneSchema, yearSchema } from "@repo/schemas/milestone";
+import type { VerifiedSession } from "@/features/auth/auth.types";
+import { isTagAssignmentError, TagLabels, TagPicker } from "@/features/tags/tag-assignment";
 import { isConflict } from "@/features/planner/milestone-queries";
 
 export type Draft = {
   action: "edit" | "move" | "toggle" | "delete";
   item: Milestone;
   originalDate: string | null;
+  /** The selection once the owner changes it. Until then the confirmed tags are kept. */
+  tagIds?: string[];
 };
 type Props = {
   draft: Draft;
   plan: MilestoneYear;
+  session: VerifiedSession;
   busy: boolean;
   error: Error | null;
   refreshFailed: boolean;
@@ -25,6 +30,7 @@ type Props = {
 export function MilestoneEditor({
   draft,
   plan,
+  session,
   busy,
   error,
   refreshFailed,
@@ -36,7 +42,7 @@ export function MilestoneEditor({
   const [checked, setChecked] = useState(false);
   const [cleared, setCleared] = useState(false);
   const [badDate, setBadDate] = useState(false);
-  const { item, action, originalDate } = draft;
+  const { item, action, originalDate, tagIds } = draft;
   const moving = action === "move";
   const quick = action === "delete" || action === "toggle";
   const title = moving
@@ -58,6 +64,7 @@ export function MilestoneEditor({
     targetDate: item.targetDate,
     revision: item.revision,
     done: item.done,
+    tagIds: tagIds ?? item.tagIds,
   });
   const problem = badDate
     ? "Enter a complete, valid target date."
@@ -75,6 +82,9 @@ export function MilestoneEditor({
             : "";
   function edit(fields: Partial<Milestone>) {
     update({ ...draft, item: { ...item, ...fields } });
+  }
+  function editTags(selection: string[]) {
+    update({ ...draft, tagIds: selection });
   }
   return (
     <EditorDialog title={title} titleId="milestone-editor" busy={busy} dismiss={cancel}>
@@ -115,6 +125,12 @@ export function MilestoneEditor({
                   onChange={(e) => edit({ notes: e.target.value })}
                 />
               </label>
+              <TagPicker
+                session={session}
+                value={tagIds ?? item.tagIds}
+                onChange={editTags}
+                disabled={busy}
+              />
             </>
           )}
           {moving && (
@@ -172,7 +188,12 @@ export function MilestoneEditor({
         {error && (
           <div role="alert" className="grid min-w-0 gap-2 text-sm text-destructive">
             {!stale ? (
-              "Could not save. Check your changes and try again."
+              // The catalog was refreshed; the lost tag stays in the draft for review.
+              isTagAssignmentError(error) ? (
+                error.message
+              ) : (
+                "Could not save. Check your changes and try again."
+              )
             ) : refreshFailed ? (
               <>
                 <p>Could not load the latest version.</p>
@@ -189,6 +210,9 @@ export function MilestoneEditor({
                   {"\n"}
                   {current.notes}
                 </p>
+                {current.tagIds.length ? (
+                  <TagLabels session={session} tagIds={current.tagIds} />
+                ) : null}
                 {action === "edit" && item.revision > 0 ? (
                   <Button
                     type="button"

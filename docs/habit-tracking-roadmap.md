@@ -23,9 +23,13 @@ Recorded on 2026-12-06, updated 2026-12-20. Custom Tags, the daily habit tracker
 
 The [Year view](../apps/web/src/features/planner/year-panel.tsx) adds manually completed goals, notes, optional target dates and explicit moves to Planner. The owner calendar determines the current year and overdue labels. Week remains the initial view. See the [API and storage guide](api-reference.md#yearly-milestones). Dedicated Firebase verification remains pending for both planner views.
 
-### Next OpenSpec change
+### Tag assignment
 
-Steps 1–4, weekly planning and yearly milestones are implemented locally. Review active changes before starting any follow-up. Task and habit tag assignment and habit integration remain future work. Specify what happens to a habit’s tag reference when a catalog tag is deleted before implementing tag assignment.
+[`add-tag-assignment`](../openspec/changes/archive/2026-12-26-add-tag-assignment/proposal.md) connects the catalog to habits, dated tasks, recurring templates and milestones. Deleting a tag removes it from all effective assignments. Stored references can remain until the selection is replaced. The catalog gives a recreated tag a new identity.
+
+On 2026-12-26, a verification run against the configured Firebase project used a disposable owner namespace and removed its documents afterward. Legacy milestones read as untagged, and the new records retained their assignments after reconnecting. Repeated habit saves kept a single entry, and repeated planner and milestone creates returned revision conflicts. Concurrent catalog deletion and reassignment left the deleted ID absent from the effective selection. Each Habits, Week and Year read made one additional catalog batch request for the same two distinct IDs. The unmodified date after a template stop disappeared and the overridden date kept its title and tags. A locally bundled rollback Worker with assignment edits disabled preserved the remaining tags during ordinary milestone and detached-task edits.
+
+The live check exercised the Firestore REST adapter and used a fixture identity for the compatibility Worker. Browser verification used local fixtures.
 
 ### Proposed defaults for spec review
 

@@ -7,7 +7,7 @@ import type { VerifiedSession } from "@/features/auth/auth.types";
 import { HabitHistory } from "@/features/habits/habit-history";
 import { HabitProgress } from "@/features/habits/habit-progress";
 import { habitTodayKey } from "@/features/habits/habit-queries";
-import { testQueryClient } from "./test-utils";
+import { stubFeatureFetch, testQueryClient } from "./test-utils";
 
 const id = "550e8400-e29b-41d4-a716-446655440000";
 const secondId = "550e8400-e29b-41d4-a716-446655440001";
@@ -17,6 +17,8 @@ const walk: HabitSummary = {
   name: "Walk",
   startDate: "2024-03-01",
   archivedDate: null,
+  tagIds: [],
+  tagRevision: 0,
   type: "quantity",
   target: 5000,
   pendingTarget: null,
@@ -32,7 +34,7 @@ const fetchApi = vi.fn<typeof fetch>();
 let now = 0;
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", fetchApi);
+  stubFeatureFetch(fetchApi);
   // The device clock stays under test control, as the owner date stays with the API.
   vi.spyOn(Date, "now").mockImplementation(() => now);
 });

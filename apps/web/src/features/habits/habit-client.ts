@@ -15,11 +15,30 @@ import { RequestAccessError, RequestError } from "@/shared/http/request.types";
 
 import type { HabitMutation } from "@/features/habits/habit.types";
 
+/**
+ * An HTTP failure the habit views map to feedback. The status tells a stale tag
+ * revision (409) from a rejected value (400), and `field` names an unavailable tag.
+ */
+export class HabitRequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+  }
+}
+
 function mapFailure(error: unknown): never {
   if (error instanceof RequestAccessError) {
-    throw new Error("Your session no longer has access. Sign out and sign in again.");
+    throw new HabitRequestError(
+      error.status,
+      "Your session no longer has access. Sign out and sign in again.",
+    );
   }
-  if (error instanceof RequestError) throw new Error(error.message);
+  if (error instanceof RequestError) {
+    throw new HabitRequestError(error.status, error.message, error.field);
+  }
   throw error;
 }
 

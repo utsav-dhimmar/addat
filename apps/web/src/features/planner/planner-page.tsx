@@ -150,6 +150,7 @@ function WeekPanel({
               <PlannerEditor
                 quick={quick}
                 plan={plan}
+                session={session}
                 draft={draft}
                 setDraft={(w) => {
                   if (mutation.isError && w.value.revision !== draft.value.revision)
@@ -222,8 +223,8 @@ function WeekPanel({
               Add task
             </Button>
           </div>
-          <PlannerDays plan={plan} start={start} />
-          <Templates plan={plan} start={start} />
+          <PlannerDays plan={plan} start={start} session={session} />
+          <Templates plan={plan} start={start} session={session} />
         </>
       )}
     </section>

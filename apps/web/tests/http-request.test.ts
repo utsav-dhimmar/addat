@@ -159,6 +159,32 @@ describe("same-origin HTTP transport", () => {
     ).rejects.toEqual(new RequestError(409, "already exists"));
   });
 
+  it("carries the field an error names, and nothing else from the body", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () =>
+        json({ error: "A selected tag is gone", field: "tagIds", owner: "secret" }, 400),
+      ),
+    );
+    const failure = await requestPublic("/api/habits", {
+      method: "POST",
+      body: {},
+      parse: (body) => body,
+    }).catch((error: unknown) => error);
+    expect(failure).toEqual(new RequestError(400, "A selected tag is gone", "tagIds"));
+    expect(failure).toBeInstanceOf(RequestError);
+    expect(failure).toHaveProperty("field", "tagIds");
+    expect(failure).not.toHaveProperty("owner");
+    // A blank or non-string field is dropped rather than trusted.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => json({ error: "Invalid input", field: 7 }, 400)),
+    );
+    await expect(
+      requestPublic("/api/habits", { method: "POST", body: {}, parse: (body) => body }),
+    ).rejects.toEqual(new RequestError(400, "Invalid input"));
+  });
+
   it("cancels while the token is still being resolved", async () => {
     const controller = new AbortController();
     let complete: ((token: string) => void) | undefined;

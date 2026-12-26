@@ -13,6 +13,8 @@ import type { VerifiedSession } from "@/features/auth/auth.types";
 import { booleanState, formatTarget } from "@/features/habits/habit-display";
 import { EntryStamp } from "@/features/habits/habit-stamp";
 import { useHabitMutation } from "@/features/habits/habit-queries";
+import { isTagAssignmentError, TagPicker } from "@/features/tags/tag-assignment";
+import { useRefreshTags } from "@/features/tags/tag-queries";
 
 /** Shows a recoverable save failure beside the form that caused it. */
 export function HabitSaveError({ error }: { error: Error | null }) {
@@ -28,10 +30,12 @@ export function HabitSaveError({ error }: { error: Error | null }) {
 export function CreateHabitForm({ session }: { session: VerifiedSession }) {
   const id = useId();
   const mutation = useHabitMutation(session);
+  const refreshTags = useRefreshTags(session);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [type, setType] = useState<"boolean" | "quantity">("boolean");
   const [target, setTarget] = useState("");
+  const [tagIds, setTagIds] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const validName = habitNameSchema.safeParse(name);
   const validTarget = habitTargetSchema.safeParse(Number(target));
@@ -45,10 +49,12 @@ export function CreateHabitForm({ session }: { session: VerifiedSession }) {
       document.getElementById(id + (validName.success ? "-target" : "-name"))?.focus();
       return;
     }
+    // An untagged habit omits the field; any selection replaces it as a whole.
+    const assignment = tagIds.length ? { tagIds } : {};
     const habit: CreateHabit =
       type === "quantity" && validTarget.success
-        ? { name: validName.data, type, target: validTarget.data }
-        : { name: validName.data, type: "boolean" };
+        ? { name: validName.data, type, target: validTarget.data, ...assignment }
+        : { name: validName.data, type: "boolean", ...assignment };
     mutation.mutate(
       { action: "create", habit },
       {
@@ -56,8 +62,13 @@ export function CreateHabitForm({ session }: { session: VerifiedSession }) {
           setName("");
           setTarget("");
           setType("boolean");
+          setTagIds([]);
           setSubmitted(false);
           setOpen(false);
+        },
+        // The lost tag is reviewed against a refreshed catalog. Every other field of the draft stays.
+        onError: async (error) => {
+          if (isTagAssignmentError(error)) await refreshTags();
         },
       },
     );
@@ -68,6 +79,7 @@ export function CreateHabitForm({ session }: { session: VerifiedSession }) {
     setName("");
     setTarget("");
     setType("boolean");
+    setTagIds([]);
     setSubmitted(false);
     mutation.reset();
   }
@@ -140,6 +152,12 @@ export function CreateHabitForm({ session }: { session: VerifiedSession }) {
                   </Field>
                 ) : null}
               </div>
+              <TagPicker
+                session={session}
+                value={tagIds}
+                onChange={setTagIds}
+                disabled={mutation.isPending}
+              />
             </FieldGroup>
             <HabitSaveError error={mutation.error} />
             <div className="flex flex-wrap justify-end gap-2">

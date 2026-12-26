@@ -23,6 +23,7 @@ import { CreateHabitForm, HabitValueForm } from "@/features/habits/habit-forms";
 import { HabitHistory } from "@/features/habits/habit-history";
 import { EntryStamp } from "@/features/habits/habit-stamp";
 import { useHabits } from "@/features/habits/habit-queries";
+import { TagLabels } from "@/features/tags/tag-assignment";
 
 /** The row of a habit that is still being logged: stamp, name, status and its entry control. */
 function TodayRow({
@@ -53,6 +54,7 @@ function TodayRow({
                 <span className="border-l pl-2">Target {formatTarget(habit.target)}</span>
               ) : null}
             </p>
+            <TagLabels session={session} tagIds={habit.tagIds} className="mt-1.5" />
           </div>
         </div>
         <HabitValueForm key={date} habit={habit} date={date} entry={entry} session={session} />

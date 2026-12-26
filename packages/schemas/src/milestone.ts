@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tagSelectionSchema } from "./tag";
 
 export const firstYear = "0100";
 export const lastYear = "9999";
@@ -30,6 +31,7 @@ function matchesYear(value: { year: string; targetDate: string | null }) {
   return value.targetDate === null || value.targetDate.startsWith(value.year + "-");
 }
 const dateIssue = { path: ["targetDate"], message: "Choose a date within this year." };
+const identity = { id: z.uuid(), revision: savedRevision };
 export const saveMilestoneSchema = z
   .strictObject({
     ...fields,
@@ -38,10 +40,19 @@ export const saveMilestoneSchema = z
       .nonnegative()
       .max(999999999999998)
       .describe("Zero to create, otherwise the current revision."),
+    tagIds: tagSelectionSchema
+      .optional()
+      .describe(
+        "Omit to keep the saved selection. An array replaces it and an empty array clears it. A move must keep the saved selection.",
+      ),
   })
   .refine(matchesYear, dateIssue);
+/** A milestone as stored. A record that predates assignment is untagged. */
+export const storedMilestoneSchema = z
+  .strictObject({ ...fields, ...identity, tagIds: tagSelectionSchema.default([]) })
+  .refine(matchesYear, dateIssue);
 export const milestoneSchema = z
-  .strictObject({ ...fields, id: z.uuid(), revision: savedRevision })
+  .strictObject({ ...fields, ...identity, tagIds: tagSelectionSchema })
   .refine(matchesYear, dateIssue);
 export const milestoneYearSchema = z
   .strictObject({
@@ -56,5 +67,6 @@ export const milestoneYearSchema = z
       new Set(milestones.map((item) => item.id)).size === milestones.length,
   );
 export type Milestone = z.infer<typeof milestoneSchema>;
+export type StoredMilestone = z.infer<typeof storedMilestoneSchema>;
 export type MilestoneYear = z.infer<typeof milestoneYearSchema>;
 export type SaveMilestone = z.infer<typeof saveMilestoneSchema>;

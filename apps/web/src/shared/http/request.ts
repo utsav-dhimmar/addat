@@ -39,8 +39,11 @@ function assertSameOriginApi(path: string): void {
   }
 }
 
-/** Reads a safe, status-aware message without trusting the response body. */
-async function failureMessage(response: Response, fallback: string): Promise<string> {
+/** A failure message with the optional field the API says is at fault. */
+type Failure = { message: string; field?: string };
+
+/** Reads a safe, status-aware message, and the field it names, without trusting the rest of the body. */
+async function readFailure(response: Response, fallback: string): Promise<Failure> {
   const body: unknown = await response.json().catch(() => undefined);
   if (
     body &&
@@ -49,9 +52,14 @@ async function failureMessage(response: Response, fallback: string): Promise<str
     typeof body.error === "string" &&
     body.error
   ) {
-    return body.error;
+    return {
+      message: body.error,
+      ...("field" in body && typeof body.field === "string" && body.field
+        ? { field: body.field }
+        : {}),
+    };
   }
-  return fallback;
+  return { message: fallback };
 }
 
 async function send(
@@ -88,12 +96,12 @@ async function send(
     throw new RequestAccessError(response.status);
   }
   if (!response.ok) {
-    const message = await failureMessage(
+    const failure = await readFailure(
       response,
       options.method ? "Could not save the change. Try again." : "Could not load data.",
     );
     signal?.throwIfAborted();
-    throw new RequestError(response.status, message);
+    throw new RequestError(response.status, failure.message, failure.field);
   }
   if (options.empty && response.status === 204) return undefined;
   if (options.empty || response.status === 204) throw new Error("Unexpected API response");

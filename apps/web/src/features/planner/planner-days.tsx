@@ -3,10 +3,12 @@ import { Plus, Repeat2 } from "lucide-react";
 import type { Plan, PlannerWrite, Task } from "@repo/schemas/planner";
 import { weekdayOf } from "@repo/domain/planner";
 import { weekDates } from "@repo/domain/iso-week";
-import { weekdays } from "@/features/planner/planner-editor";
+import type { VerifiedSession } from "@/features/auth/auth.types";
+import { TagLabels } from "@/features/tags/tag-assignment";
+import { TagSchedule, weekdays } from "@/features/planner/planner-editor";
 
 type Start = (draft: PlannerWrite, immediate?: boolean) => void;
-type Props = { plan: Plan; start: Start };
+type Props = { plan: Plan; start: Start; session: VerifiedSession };
 const link =
   "min-h-11 rounded-lg px-2 text-sm font-semibold text-primary underline-offset-4 hover:underline";
 const dayLabel = new Intl.DateTimeFormat("en-GB", {
@@ -15,11 +17,32 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", {
   month: "short",
 });
 
-function TaskRow({ row, start }: { row: Task; start: Start }) {
-  const { id, date, title, done, revision, templateId, templateRevision, skipped } = row;
+/** A row's tags. For a template date it also says whether they are that date's own or follow the template. */
+function RowTags({ row, session }: { row: Task; session: VerifiedSession }) {
+  const individual = !!row.templateId && row.tagOverride;
+  // Inherited tags without a selection read as nothing: there is nothing to tell apart.
+  const note = individual
+    ? row.tagIds.length
+      ? "this date only"
+      : "No tags this date"
+    : row.tagIds.length && row.templateId
+      ? "weekly tags"
+      : null;
+  if (!note) return <TagLabels session={session} tagIds={row.tagIds} className="mt-0.5" />;
+  return (
+    <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+      {row.tagIds.length ? <TagLabels session={session} tagIds={row.tagIds} /> : null}
+      <span className="text-xs text-muted-foreground">{note}</span>
+    </div>
+  );
+}
+
+function TaskRow({ row, start, session }: { row: Task; start: Start; session: VerifiedSession }) {
+  const { id, date, title, done, revision, templateId, templateRevision, skipped, tagIds } = row;
   const source = templateRevision === null ? {} : { templateRevision };
+  // Tags are sent only when the owner changes them, so a toggle or a move keeps the selection.
   const one = { kind: "task" as const, id, value: { title, date, done, revision, ...source } };
-  function change(action: "rename" | "skip" | "complete") {
+  function change(action: "rename" | "skip" | "complete" | "setTags" | "resetTags") {
     if (templateId && templateRevision !== null) {
       const base = { revision, templateRevision };
       start(
@@ -32,26 +55,33 @@ function TaskRow({ row, start }: { row: Task; start: Start }) {
               ? { ...base, action, title }
               : action === "skip"
                 ? { ...base, action, skipped: !skipped }
-                : { ...base, action, done: !done },
+                : action === "complete"
+                  ? { ...base, action, done: !done }
+                  : action === "setTags"
+                    ? { ...base, action, tagIds }
+                    : { ...base, action },
         },
-        action !== "rename",
+        action === "complete" || action === "skip",
       );
     } else if (action === "complete") start({ ...one, value: { ...one.value, done: !done } }, true);
     else start(one);
   }
   return (
     <li className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 border-t py-1 text-sm sm:border-0">
-      <label className="flex min-h-11 min-w-0 flex-1 basis-32 items-center gap-3 text-base">
-        {!skipped && (
-          <input
-            type="checkbox"
-            checked={done}
-            className="size-5 shrink-0 accent-primary"
-            onChange={() => change("complete")}
-          />
-        )}
-        <span className={done ? "line-through text-muted-foreground" : ""}>{title}</span>
-      </label>
+      <div className="min-w-0 flex-1 basis-32">
+        <label className="flex min-h-11 min-w-0 items-center gap-3 text-base">
+          {!skipped && (
+            <input
+              type="checkbox"
+              checked={done}
+              className="size-5 shrink-0 accent-primary"
+              onChange={() => change("complete")}
+            />
+          )}
+          <span className={done ? "line-through text-muted-foreground" : ""}>{title}</span>
+        </label>
+        <RowTags row={row} session={session} />
+      </div>
       {templateId && (
         <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
           <Repeat2 aria-hidden size={13} />
@@ -69,11 +99,32 @@ function TaskRow({ row, start }: { row: Task; start: Start }) {
           </button>
         )}
         {templateId ? (
-          !done && (
-            <button className={link} onClick={() => change("skip")}>
-              {skipped ? "Restore" : "Skip"}
-            </button>
-          )
+          <>
+            {/* A completed or skipped date must be reopened or restored before its tags change. */}
+            {!done && !skipped && (
+              <button
+                className={link}
+                aria-label={"Tags once " + title}
+                onClick={() => change("setTags")}
+              >
+                Tags once
+              </button>
+            )}
+            {!done && !skipped && row.tagOverride && (
+              <button
+                className={link}
+                aria-label={"Use template tags for " + title}
+                onClick={() => change("resetTags")}
+              >
+                Use template tags
+              </button>
+            )}
+            {!done && (
+              <button className={link} onClick={() => change("skip")}>
+                {skipped ? "Restore" : "Skip"}
+              </button>
+            )}
+          </>
         ) : (
           <button
             className={cn(link, "text-destructive")}
@@ -113,7 +164,7 @@ export function newTask(date: string): PlannerWrite {
 }
 
 /** Present seven ordered date sections and a separate restore list for each day. */
-export function PlannerDays({ plan, start }: Props) {
+export function PlannerDays({ plan, start, session }: Props) {
   return (
     <div className="min-w-0 divide-y border-y">
       {plan.dates.map((date, i) => {
@@ -143,7 +194,7 @@ export function PlannerDays({ plan, start }: Props) {
             <div className="col-span-full row-start-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1">
               <ul className="divide-y">
                 {visible.map((row) => (
-                  <TaskRow key={row.id} row={row} start={start} />
+                  <TaskRow key={row.id} row={row} start={start} session={session} />
                 ))}
               </ul>
               {skipped.length > 0 && (
@@ -151,7 +202,7 @@ export function PlannerDays({ plan, start }: Props) {
                   <h4 className="text-sm font-semibold">Skipped</h4>
                   <ul>
                     {skipped.map((row) => (
-                      <TaskRow key={row.id} row={row} start={start} />
+                      <TaskRow key={row.id} row={row} start={start} session={session} />
                     ))}
                   </ul>
                 </>
@@ -176,7 +227,7 @@ export function PlannerDays({ plan, start }: Props) {
 }
 
 /** Show effective dates even for templates whose first week is still ahead. */
-export function Templates({ plan, start }: Props) {
+export function Templates({ plan, start, session }: Props) {
   return (
     <section className="pt-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -206,13 +257,21 @@ export function Templates({ plan, start }: Props) {
         const first = s.start > plan.today ? s.start : plan.today;
         const date = weekDates(first, weekdayOf(first) > s.weekday ? 1 : 0)[s.weekday - 1] ?? first;
         const title = s.titles.findLast((t) => t.date <= date)?.title ?? "";
-        function edit(stop: boolean) {
+        function edit(kind: "rename" | "tags" | "stop") {
           start({
             kind: "schedule",
             id: s.id,
-            value: stop
-              ? { revision: s.revision, date, action: "stop" }
-              : { revision: s.revision, date, action: "rename", title },
+            value:
+              kind === "stop"
+                ? { revision: s.revision, date, action: "stop" }
+                : kind === "rename"
+                  ? { revision: s.revision, date, action: "rename", title }
+                  : {
+                      revision: s.revision,
+                      date,
+                      action: "setTags",
+                      tagIds: s.tags.findLast((t) => t.date <= date)?.tagIds ?? [],
+                    },
           });
         }
         return (
@@ -227,14 +286,18 @@ export function Templates({ plan, start }: Props) {
                   {t.title} · From {t.date}
                 </p>
               ))}
+              <TagSchedule session={session} tags={s.tags} className="mt-0.5" />
               {s.stop && <p>Stops {s.stop}</p>}
             </div>
             {(!s.stop || date < s.stop) && (
               <div className="flex flex-wrap gap-4">
-                <button className={link} onClick={() => edit(false)}>
+                <button className={link} onClick={() => edit("rename")}>
                   Rename template
                 </button>
-                <button className={link} onClick={() => edit(true)}>
+                <button className={link} onClick={() => edit("tags")}>
+                  Change tags
+                </button>
+                <button className={link} onClick={() => edit("stop")}>
                   Stop template
                 </button>
               </div>

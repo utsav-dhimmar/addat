@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { queryOptions, useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import { milestoneSchema } from "@repo/schemas/milestone";
 import type { MilestoneYear } from "@repo/schemas/milestone";
 import type { VerifiedSession } from "@/features/auth/auth.types";
 import { RequestError } from "@/shared/http/request.types";
 import { crossed, rollover } from "@/features/planner/planner-queries";
 import { readYear, writeMilestone } from "@/features/planner/milestone-client";
 import type { MilestoneWrite } from "@/features/planner/milestone-client";
+import { isTagAssignmentError } from "@/features/tags/tag-assignment";
+import { useRefreshTags } from "@/features/tags/tag-queries";
 
 const key = (session: VerifiedSession, year: string) =>
   [...session.key, "milestones", year] as const;
@@ -65,12 +68,24 @@ export function isConflict(error: unknown) {
 /** Keep the confirmed result visible even if refreshing the year subsequently fails. */
 export function useMilestoneSave(session: VerifiedSession, source: string) {
   const client = useQueryClient();
+  const refreshTags = useRefreshTags(session);
   return useMutation({
     mutationFn: (change: MilestoneWrite) => writeMilestone(session, change),
     retry: false,
     gcTime: 0,
+    // A rejected tag is reviewed against the refreshed catalog. The draft stays open.
+    onError: async (error) => {
+      if (isTagAssignmentError(error)) await refreshTags();
+    },
     onSettled: async (saved, error, change) => {
       if (session.signal.aborted || (error && !isConflict(error))) return;
+      // Read before either year is updated: a move removes the item from the year it left.
+      const confirmed =
+        "value" in change
+          ? client
+              .getQueryData<MilestoneYear>(key(session, source))
+              ?.milestones.find((item) => item.id === change.id)
+          : undefined;
       const years = new Set([source]);
       if ("value" in change) years.add(change.value.year);
       await Promise.all(
@@ -82,7 +97,11 @@ export function useMilestoneSave(session: VerifiedSession, source: string) {
             client.setQueryData<MilestoneYear>(queryKey, (old) => {
               if (!old) return;
               const milestones = old.milestones.filter((item) => item.id !== change.id);
-              if (saved?.year === year) milestones.push(saved);
+              if (saved?.year === year) {
+                // The response carries only a revision. A field the request left out,
+                // such as the tags of a toggle or a move, keeps its confirmed value.
+                milestones.push(milestoneSchema.parse({ tagIds: [], ...confirmed, ...saved }));
+              }
               return { ...old, milestones };
             });
           }

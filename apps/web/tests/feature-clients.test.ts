@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VerifiedSession } from "@/features/auth/auth.types";
-import { listHabitHistory, listHabits, mutateHabit } from "@/features/habits/habit-client";
+import {
+  HabitRequestError,
+  listHabitHistory,
+  listHabits,
+  mutateHabit,
+} from "@/features/habits/habit-client";
 import { changeTag, listTags, TagRequestError } from "@/features/tags/tag-client";
+import { isTagAssignmentError } from "@/features/tags/tag-assignment";
 
 const id = "550e8400-e29b-41d4-a716-446655440000";
 const access: VerifiedSession = {
@@ -124,5 +130,43 @@ describe("habit client", () => {
         entry: { value: 12 },
       }),
     ).rejects.toThrow("Could not save the change");
+  });
+
+  it("keeps the status and field of a rejection so a conflict and an unavailable tag can be told apart", async () => {
+    const change = { action: "setTags" as const, tagIds: [id], tagRevision: 0 };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({ error: "A selected tag is no longer in your catalog.", field: "tagIds" }, 400),
+      )
+      .mockResolvedValueOnce(
+        json({ error: "This habit's tags were changed by another save." }, 409),
+      )
+      .mockResolvedValueOnce(json({ error: "Invalid habit input" }, 400));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const unavailable = await mutateHabit(access, {
+      action: "change",
+      id,
+      change,
+    }).catch((error: unknown) => error);
+    expect(unavailable).toEqual(
+      new HabitRequestError(400, "A selected tag is no longer in your catalog.", "tagIds"),
+    );
+    expect(isTagAssignmentError(unavailable)).toBe(true);
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(change));
+
+    const conflict = await mutateHabit(access, { action: "change", id, change }).catch(
+      (error: unknown) => error,
+    );
+    expect(conflict).toMatchObject({ status: 409 });
+    expect(isTagAssignmentError(conflict)).toBe(false);
+
+    // A validation failure carries no field, so it is never mistaken for a lost tag.
+    const invalid = await mutateHabit(access, { action: "change", id, change }).catch(
+      (error: unknown) => error,
+    );
+    expect(invalid).toEqual(new HabitRequestError(400, "Invalid habit input"));
+    expect(isTagAssignmentError(invalid)).toBe(false);
   });
 });

@@ -206,6 +206,44 @@ describe("Tags view", () => {
     expect(color).toHaveValue("#123456");
   });
 
+  it("explains what deletion removes across the app, and lets a cancelled name be reused", async () => {
+    fetchTags.mockResolvedValueOnce(Response.json([sample]));
+    await openTags();
+    act(() => auth.emit(owner));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete work" }));
+    const warning = await screen.findByRole("alertdialog", { name: "Delete work?" });
+    expect(warning).toHaveTextContent(
+      /label from every item in Habits and Planner, including archived and completed items/,
+    );
+    expect(warning).toHaveTextContent(/The items themselves are kept/);
+
+    // Escape preserves the tag: the catalog is untouched and nothing was sent.
+    const cancel = within(warning).getByRole("button", { name: "Cancel" });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(fetchTags).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("#123456")).toBeInTheDocument();
+
+    // Confirmed: the tag goes, and the same name returns under a new identity.
+    const recreated = { ...sample, id: "550e8400-e29b-41d4-a716-446655440001" };
+    fetchTags
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json(recreated))
+      .mockResolvedValueOnce(Response.json([recreated]));
+    fireEvent.click(screen.getByRole("button", { name: "Delete work" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete tag" }));
+    await screen.findByText("You have no tags yet.");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "work" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add tag" }));
+    expect(await screen.findByRole("button", { name: "Edit work" })).toBeInTheDocument();
+    expect(screen.getAllByText("work")).toHaveLength(1);
+    expect(fetchTags.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(
+      1,
+    );
+  });
+
   it("retries a load failure, validates hex, saves edits, and confirms deletion", async () => {
     fetchTags.mockResolvedValueOnce(new Response(null, { status: 503 }));
     fetchTags.mockResolvedValueOnce(Response.json([sample]));

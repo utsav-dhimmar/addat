@@ -1,7 +1,10 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "@hono/zod-openapi";
+import { FirestoreError } from "../src/firestore";
 import { createHabitRoutes } from "../src/habits/habit-routes";
 import { createHabitRepository } from "../src/habits/habit-repository";
+import { tagAssignmentResponse, tagCatalogPath } from "../src/tags/tag-lookup";
 import { memoryFirestore } from "./memory-firestore";
 
 const env = {
@@ -11,6 +14,8 @@ const env = {
 };
 const id = "550e8400-e29b-41d4-a716-446655440000";
 const date = "2026-12-07";
+/** A valid catalog UUID built from a single digit, for tag fixtures. */
+const tag = (n: number) => `0b6aa72a-2d63-4c02-8a2c-6a5f420ee49${n}`;
 const testRoutes = [
   ["GET", ""],
   ["POST", ""],
@@ -75,6 +80,37 @@ describe("habit API", () => {
           .status,
       ).toBe(403);
       expect((await app.request(url, { method }, {})).status).toBe(503);
+    }
+    // A request that assigns tags is refused the same way, before validation or storage.
+    const assignment = JSON.stringify({ action: "setTags", tagIds: [id], tagRevision: 0 });
+    for (const [token, expected] of [
+      ["", 401],
+      ["invalid", 401],
+      ["guest", 403],
+    ] as const) {
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      expect(
+        (
+          await app.request(
+            `/api/habits/${id}`,
+            { method: "PATCH", headers, body: assignment },
+            env,
+          )
+        ).status,
+      ).toBe(expected);
+      expect(
+        (
+          await app.request(
+            "/api/habits",
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ name: "Read", type: "boolean", tagIds: [id] }),
+            },
+            env,
+          )
+        ).status,
+      ).toBe(expected);
     }
     expect(open).not.toHaveBeenCalled();
   });
@@ -222,5 +258,104 @@ describe("habit API", () => {
     });
     expect((await request("PUT", `${path}/entries/${date}`, '{"value":0}')).status).toBe(200);
     expect((await request("DELETE", `${path}/entries/${date}`)).status).toBe(204);
+  });
+
+  it("assigns only tags in the owner's catalog and guards the set with its own revision", async () => {
+    const { request, firestore } = fixture();
+    const seed = (owner: string, n: number) => {
+      const name = `${firestore.db.documents}${tagCatalogPath(owner)}/tags/${tag(n)}`;
+      firestore.data.set(name, {
+        name,
+        fields: { name: { stringValue: `tag ${n}` }, color: { stringValue: "#123456" } },
+      });
+    };
+    seed("owner", 0);
+    // The second tag exists only in another owner's catalog, so it is as unavailable as an unknown ID.
+    seed("guest", 1);
+    const work = tag(0);
+    for (const tagIds of [[work, tag(8)], [tag(1)]]) {
+      const response = await request(
+        "POST",
+        "",
+        JSON.stringify({ name: "Read", type: "boolean", tagIds }),
+      );
+      expect(response.status).toBe(400);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(await response.json()).toEqual(tagAssignmentResponse);
+    }
+    // Malformed selections are ordinary invalid input. None of the above wrote anything.
+    for (const body of [
+      { name: "Read", type: "boolean", tagIds: [work, work] },
+      { name: "Read", type: "boolean", tagIds: [work, work.toUpperCase()] },
+      { name: "Read", type: "boolean", tagIds: "work" },
+      { name: "Read", type: "boolean", tagIds: [0, 1, 2, 3, 4, 5].map(tag) },
+    ]) {
+      const response = await request("POST", "", JSON.stringify(body));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "Invalid habit input" });
+    }
+    expect(await (await request("GET")).json()).toMatchObject({ habits: [] });
+
+    // UUID letters are case-insensitive: the same tag is assigned either way.
+    const created = await request(
+      "POST",
+      "",
+      JSON.stringify({ name: " Read ", type: "boolean", tagIds: [work.toUpperCase()] }),
+    );
+    const habit = await created.json<{ id: string }>();
+    expect(habit).toMatchObject({ tagIds: [work], tagRevision: 0 });
+    const path = `/${habit.id}`;
+
+    // A failed catalog read is a service error for any operation that must resolve tags.
+    const original = firestore.db.request.bind(firestore.db);
+    firestore.db.request = (route, body) => {
+      const names = z.object({ documents: z.array(z.string()) }).safeParse(body);
+      return names.success && names.data.documents.some((name) => name.includes("/tagCatalogs/"))
+        ? Promise.reject(new FirestoreError("UNAVAILABLE"))
+        : original(route, body);
+    };
+    for (const [method, route, body] of [
+      ["GET", "", undefined],
+      ["PATCH", path, '{"action":"archive"}'],
+    ] as const) {
+      const response = await request(method, route, body);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: "Habit storage unavailable" });
+    }
+    firestore.db.request = original;
+    expect(await (await request("GET")).json()).toMatchObject({
+      habits: [{ archivedDate: null, tagIds: [work] }],
+    });
+
+    // A stale or missing tag revision changes nothing; the current one replaces the whole set.
+    const stale = await request(
+      "PATCH",
+      path,
+      JSON.stringify({ action: "setTags", tagIds: [], tagRevision: 7 }),
+    );
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: expect.stringContaining("another save") });
+    expect((await request("PATCH", path, '{"action":"setTags","tagIds":[]}')).status).toBe(400);
+    expect(
+      await (
+        await request(
+          "PATCH",
+          path,
+          JSON.stringify({ action: "setTags", tagIds: [], tagRevision: 0 }),
+        )
+      ).json(),
+    ).toMatchObject({ tagIds: [], tagRevision: 1 });
+    // The catalog is checked again on every edit, and a refusal leaves the saved set alone.
+    const refused = await request(
+      "PATCH",
+      path,
+      JSON.stringify({ action: "setTags", tagIds: [tag(8)], tagRevision: 1 }),
+    );
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual(tagAssignmentResponse);
+    expect(await (await request("GET")).json()).toMatchObject({
+      habits: [{ tagIds: [], tagRevision: 1 }],
+      todayEntries: [],
+    });
   });
 });

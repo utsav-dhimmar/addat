@@ -19,6 +19,9 @@ for the full reasoning.
   retrieval, after the response, and after the body is decoded, so a late result
   from an ended session cannot be committed. A `401` or `403` also invokes the
   scoped `onAccessFailure` callback before throwing `RequestAccessError`.
+- A failed call throws `RequestError` with its status, the API's safe `error`
+  text and, when the API names one, the request `field` at fault. Features branch
+  on the status and the field, never on the wording of a message.
 - The SPA creates one [query client](../apps/web/src/shared/query-client.ts).
   Habit lists, history ranges and tag catalogs stay fresh for 60 seconds after
   a successful read. Reopening a stale view triggers a request. Expiry alone
@@ -31,7 +34,10 @@ for the full reasoning.
   job when the observation ends. Public health stays independent of both.
 - Successful habit and entry writes invalidate today's list and all cached
   history ranges for that session, the lifetime read below included. Tag writes
-  invalidate the catalog, with confirmed deletions removed before refresh.
+  invalidate the catalog, with confirmed deletions removed before refresh. The
+  refresh replaces any catalog read still in flight, so a response that started
+  before the write cannot put a deleted tag back. Tag writes never invalidate
+  habit, week or year reads, because those caches hold tag IDs, not names.
   Active reads refresh immediately, and inactive reads refresh on reopening.
   Rejected edits keep confirmed data. Writes that finish after teardown cannot
   update the replacement session.
@@ -184,3 +190,64 @@ A move refreshes the origin and destination. A schedule change invalidates every
 Week and Year keep independent selections while Planner is mounted. Only the active panel observes its queries. Year entry and This year use `[...session.key, "milestones", "current", visit]`. The API's owner calendar year seeds `[...session.key, "milestones", year]`, which stays fresh for 60 seconds. Query timers, focus and remount checks refresh the pinned year across owner midnight. Only the returned date determines overdue labels.
 
 Keep milestone keys separate from weekly schedule invalidation. Confirmed writes update the cached list before refreshing the active year. A move also invalidates the destination. A failed refresh leaves the confirmed result visible. A missing record or revision conflict triggers a refresh for comparison while retaining the draft. The shared transport and verified session handle cancellation and teardown.
+
+## Tag assignments
+
+Habits and both Planner views store only tag IDs. Every name and color the
+owner reads comes from the catalog read the tags feature already owns.
+
+- **One shared lookup.** [`tag-assignment.tsx`](../apps/web/src/features/tags/tag-assignment.tsx)
+  exports `TagLabels` and `TagPicker`. Both observe `tagListQueryOptions(session)`,
+  the same session-scoped key the Tags page uses, so a session makes one catalog
+  read and a rename, recolor or deletion shows everywhere on the next catalog
+  refresh without refetching a habit, week or year. Labels list tags in catalog
+  order, with a decorative swatch beside readable text, and skip any ID the
+  catalog no longer has. Nothing is ever matched by name.
+- **Drafts stay with the host.** The picker is controlled: it receives the host's
+  draft and reports each change. Cancel is the host discarding its draft.
+- **Session lifetime.** Catalog reads and selections sit under the verified
+  session like every private read. Sign-out, account replacement, leaving the
+  protected routes or a current `401` or `403` removes the prefix, aborts the
+  read and unmounts the draft, so a late response cannot restore a label or a
+  selection for a later session.
+- **Deletion.** A confirmed delete removes the row from the catalog cache before
+  the refresh, and a read that began earlier is replaced rather than allowed to
+  restore it. Items keep the now-inert ID in storage and in confirmed item data
+  until the owner replaces that set. In a draft the picker shows such an ID as
+  unavailable for review, and it spends no slot. A tag created later with the
+  same name has a new ID and attaches to nothing by itself.
+- **Unavailable selection.** A save that names a tag missing from the catalog
+  fails with `400` and `field: "tagIds"`. `isTagAssignmentError` recognizes it.
+  The editor refreshes the catalog with `useRefreshTags`, explains the loss,
+  keeps the remaining selections and every other field, and waits for the owner
+  to review. It never resubmits on its own. `usePlannerSave` and `useMilestoneSave`
+  make that refresh for their own editors.
+- **Planner writes omit unchanged selections.** A planner draft records `tagIds`
+  only after the owner changes the picker, so a quick toggle, a move, a rename or
+  an edit that leaves the tags alone sends no `tagIds` and the API keeps what was
+  saved. A template date's own tags use the `setTags` and `resetTags` occurrence
+  actions and never carry a title. A milestone save returns only a revision, so
+  `useMilestoneSave` fills the fields a request left out from the confirmed item
+  in the year it was edited before it updates either year's cache.
+
+A missing ID and a failed catalog read are different states, and the views keep
+them different. `CouldNotLoadTags` below stands for the retry text both
+components render.
+
+```tsx
+const list = useTagList(session);
+
+if (!list.loaded) {
+  // No catalog has been confirmed, so nothing is known about any ID.
+  // Pending waits; failed offers retry. Neither may read as "no tags".
+  return list.pending ? null : <CouldNotLoadTags retry={list.retry} />;
+}
+
+// The catalog answered. An ID it does not have was deleted, so that label is gone.
+// In a picker draft the same ID stays visible as unavailable until it is removed.
+const assigned = list.tags.filter((tag) => tagIds.includes(tag.id));
+```
+
+Rendering `assigned` before the catalog is confirmed would show a tagged item
+as untagged. Rendering "could not load" after it is confirmed would hide a
+deletion the owner already made.

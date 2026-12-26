@@ -56,6 +56,8 @@ export class RequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The request field the API names as the cause, such as `tagIds` for an unavailable tag. */
+    readonly field?: string,
   ) {
     super(message);
   }

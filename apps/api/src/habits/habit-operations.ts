@@ -18,6 +18,7 @@ const tags = ["Habits"];
 
 const errors = {
   400: {
+    // Entry operations take no tags, so their validation error names only input and dates.
     description: "Invalid input or ineligible date",
     content: { "application/json": { schema: errorResponseSchema } },
   },
@@ -33,10 +34,21 @@ const errors = {
     description: "Habit not found",
     content: { "application/json": { schema: errorResponseSchema } },
   },
+  409: {
+    description: "Habit is archived, or the tag revision is older than the saved one",
+    content: { "application/json": { schema: errorResponseSchema } },
+  },
   503: {
     description: "Habit service unavailable",
     content: { "application/json": { schema: errorResponseSchema } },
   },
+};
+
+/** The 400 of an operation that can assign tags. Its body names the `tagIds` field when a tag is unavailable. */
+const assignmentError = {
+  description:
+    "Invalid input, or a selected tag that is not in the owner's catalog (the body then names tagIds)",
+  content: { "application/json": { schema: errorResponseSchema } },
 };
 
 const ownerErrors = { 401: errors[401], 403: errors[403], 503: errors[503] };
@@ -48,6 +60,8 @@ export const listHabitsOperation = createRoute({
   operationId: "listHabits",
   tags,
   security,
+  description:
+    "Lists every habit, archived ones included, with today's recorded entries. tagIds holds only tags still in the catalog.",
   responses: {
     200: {
       description: "Habits and today's recorded entries",
@@ -63,6 +77,8 @@ export const createHabitOperation = createRoute({
   operationId: "createHabit",
   tags,
   security,
+  description:
+    "Creates a habit tracked from the owner's current date. Omit tagIds to create it untagged.",
   request: {
     body: { required: true, content: { "application/json": { schema: createHabitSchema } } },
   },
@@ -71,7 +87,7 @@ export const createHabitOperation = createRoute({
       description: "Created habit",
       content: { "application/json": { schema: habitSummarySchema } },
     },
-    400: errors[400],
+    400: assignmentError,
     ...ownerErrors,
   },
 });
@@ -127,6 +143,8 @@ export const changeHabitOperation = createRoute({
   operationId: "changeHabit",
   tags,
   security,
+  description:
+    "Applies one change. setTags replaces the whole tag set and takes the tagRevision last read for the habit; setTarget and archive keep the assignment.",
   request: {
     params: habitParamsSchema,
     body: { required: true, content: { "application/json": { schema: changeHabitSchema } } },
@@ -136,10 +154,8 @@ export const changeHabitOperation = createRoute({
       description: "Updated habit summary",
       content: { "application/json": { schema: habitSummarySchema } },
     },
-    409: {
-      description: "Habit is archived",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
     ...entryErrors,
+    400: assignmentError,
+    409: errors[409],
   },
 });

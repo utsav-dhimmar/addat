@@ -10,6 +10,7 @@ import { PlannerHeading, discard } from "@/features/planner/planner-heading";
 import { useYear, useMilestoneSave } from "@/features/planner/milestone-queries";
 import { MilestoneEditor } from "@/features/planner/milestone-editor";
 import type { Draft } from "@/features/planner/milestone-editor";
+import { TagLabels } from "@/features/tags/tag-assignment";
 
 const dateLabel = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -52,7 +53,17 @@ export function YearPanel({
     select(year);
   }
   function save(edit: Draft) {
-    const { id, ...value } = edit.item;
+    const { id, revision, year, title, notes, targetDate, done } = edit.item;
+    // A toggle or a move leaves the tags out, so the saved selection is kept.
+    const value = {
+      revision,
+      year,
+      title,
+      notes,
+      targetDate,
+      done,
+      ...(edit.tagIds === undefined ? {} : { tagIds: edit.tagIds }),
+    };
     mutation.mutate(edit.action === "delete" ? { id, remove: value.revision } : { id, value }, {
       onSuccess: () => {
         setNotice(
@@ -156,6 +167,7 @@ export function YearPanel({
                   targetDate: null,
                   done: false,
                   revision: 0,
+                  tagIds: [],
                 })
               }
             >
@@ -218,6 +230,7 @@ export function YearPanel({
                           <span className="font-semibold text-destructive">Overdue</span>
                         )}
                       </div>
+                      <TagLabels session={session} tagIds={item.tagIds} className="ml-8 mt-1" />
                       {item.notes && (
                         <p className="mt-2 ml-8 whitespace-pre-wrap text-sm">{item.notes}</p>
                       )}
@@ -265,6 +278,7 @@ export function YearPanel({
               <MilestoneEditor
                 draft={draft}
                 plan={plan}
+                session={session}
                 busy={busy}
                 error={mutation.error}
                 refreshFailed={error}

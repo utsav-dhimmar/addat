@@ -63,6 +63,38 @@ it("scopes moves, schedule edits and freshness", async () => {
   });
   expect(stale()).toEqual([true, true, true, false, false]);
 });
+it("refreshes one week for a single date's tags, both for a tagged move and every week for a tag schedule edit", async () => {
+  const client = testQueryClient();
+  const keys = [monday, next, "2027-01-11"].map((d) => datedOptions(s, d).queryKey);
+  const all = [...keys, [...s.key, "tags"]];
+  all.forEach((k) => client.setQueryData(k, plan));
+  const stale = () => all.map((k) => client.getQueryState(k)?.isInvalidated);
+  await refreshWeeks(client, s, next, {
+    kind: "occurrence",
+    id: "id",
+    date: next,
+    value: {
+      revision: 1,
+      templateRevision: 1,
+      action: "setTags",
+      tagIds: ["550e8400-e29b-41d4-a716-446655440000"],
+    },
+  });
+  expect(stale()).toEqual([false, true, false, false]);
+  await refreshWeeks(client, s, monday, {
+    kind: "task",
+    id: "id",
+    value: { date: next, revision: 1, title: "Task", done: false, tagIds: [] },
+  });
+  expect(stale()).toEqual([true, true, false, false]);
+  await refreshWeeks(client, s, monday, {
+    kind: "schedule",
+    id: "id",
+    value: { revision: 2, action: "setTags", date: next, tagIds: [] },
+  });
+  // The catalog itself is never refetched for a planner write.
+  expect(stale()).toEqual([true, true, true, false]);
+});
 it("retries entry, pins the week across midnight and reloads Today", async () => {
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-03T23:59:59Z"));
   expect(rollover(plan, Date.now())).toBe(2000);
@@ -167,6 +199,7 @@ it("refreshes only affected years, preserving a confirmed move when the source r
     targetDate: null,
     done: false,
     notes: "",
+    tagIds: ["550e8400-e29b-41d4-a716-446655440000"],
   };
   const source = yearOptions(s, "2027").queryKey;
   const destination = yearOptions(s, "2028").queryKey;
@@ -201,7 +234,10 @@ it("refreshes only affected years, preserving a confirmed move when the source r
   await waitFor(() => expect(result.current.save.isSuccess).toBe(true));
   expect(result.current.view.error).toBe(true);
   expect(result.current.view.plan?.milestones).toEqual([]);
-  expect(client.getQueryData(destination)?.milestones).toMatchObject([{ id, revision: 2 }]);
+  // The move left the tags out, so the confirmed selection is what the destination shows.
+  expect(client.getQueryData(destination)?.milestones).toMatchObject([
+    { id, revision: 2, tagIds: ["550e8400-e29b-41d4-a716-446655440000"] },
+  ]);
   expect(client.getQueryState(destination)?.isInvalidated).toBe(true);
   for (const key of other) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
 });
