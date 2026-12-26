@@ -38,6 +38,10 @@ export interface HabitRepository {
   history(id: string, range: HistoryRange): Promise<SavedHabitEntry[]>;
   /** Deletes the entry for `date`, whether or not one exists. */
   clear(id: string, date: string, today: OwnerDate): Promise<void>;
-  /** Archives the habit, or schedules a new quantity target from the owner's next date. */
+  /**
+   * Archives the habit, schedules a new quantity target from the owner's next date,
+   * or replaces the whole tag set. Archiving and target edits keep the assignment.
+   * @throws {HabitRepositoryError} `staleTags` when `tagRevision` is older than the stored one.
+   */
   change(id: string, change: ChangeHabit, today: OwnerDate): Promise<HabitSummary>;
 }

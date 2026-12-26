@@ -1,8 +1,10 @@
 import { z } from "@hono/zod-openapi";
+import { tagSelectionSchema } from "@repo/schemas/tag";
 import {
   habitDateSchema,
   habitIdSchema,
   habitNameSchema,
+  tagRevisionSchema,
   targetRevisionSchema,
 } from "@repo/schemas/habit";
 import { firestoreDocumentSchema } from "../firestore.schemas";
@@ -15,6 +17,9 @@ import type { FirestoreDocument } from "../firestore.types";
  * - A habit definition is stored as JSON in the single string field `data` and
  *   reuses the public ID, name, date and target schemas, so storage can never
  *   hold a value the contract would reject.
+ * - A record written before tag assignment has neither `tagIds` nor
+ *   `tagRevision`. Both are absent together and read as untagged at revision
+ *   zero; a present but malformed value fails the record.
  * - An entry is stored the same way, in a document named after its date inside
  *   the habit's `entries` subcollection.
  *
@@ -27,6 +32,8 @@ const habitBase = z.object({
   name: habitNameSchema,
   startDate: habitDateSchema,
   archivedDate: habitDateSchema.nullable(),
+  tagIds: tagSelectionSchema.default([]),
+  tagRevision: tagRevisionSchema.default(0),
 });
 
 /** A stored habit definition. A quantity habit keeps every target revision ordered by effective date. */

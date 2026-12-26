@@ -1,14 +1,17 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 import { createHabitRepository } from "../../api/src/habits/habit-repository";
 import { createHabitRoutes } from "../../api/src/habits/habit-routes";
+import { createTagRepository } from "../../api/src/tags/tag-repository";
+import { createTagRoutes } from "../../api/src/tags/tag-routes";
 import { memoryFirestore } from "../../api/tests/memory-firestore";
 import type { SavedHabitEntry } from "@repo/schemas/habit";
 import { nextCalendarDate } from "@repo/domain/habit-tracking";
 import { AuthAccessError, verifySession } from "@/features/auth/session-query";
 import { allowOwner, authObserver, owner } from "./auth-harness";
-import { createTestRouter, renderWithQuery, testQueryClient } from "./test-utils";
+import { createTestRouter, renderWithQuery, stubFeatureFetch, testQueryClient } from "./test-utils";
 
 vi.mock("@/features/auth/auth-client", async (original) => ({
   ...(await original<typeof import("@/features/auth/auth-client")>()),
@@ -28,6 +31,8 @@ const walk = {
   name: "Walk",
   startDate: today,
   archivedDate: null,
+  tagIds: [],
+  tagRevision: 0,
   type: "quantity",
   target: 5000,
   pendingTarget: null,
@@ -35,11 +40,29 @@ const walk = {
 const list = { today, timeZone: "Asia/Kolkata", habits: [walk], todayEntries: [] };
 let auth: ReturnType<typeof authObserver>;
 const fetchHabits = vi.fn<typeof fetch>();
+let catalog: Mock<typeof fetch>;
+/** The web session's token is a stand-in, so every request is the allowlisted owner. */
+const asOwner = async () => ({ sub: owner.uid });
+/** The tag picker in History settings, which belongs to the selected habit. */
+const settingsPicker = () =>
+  within(
+    within(screen.getByRole("region", { name: "Habit history" })).getByRole("group", {
+      name: "Tags",
+    }),
+  );
+/** Every habit change sent so far, as its request body. */
+const patches = () =>
+  fetchHabits.mock.calls
+    .filter(([, init]) => init?.method === "PATCH")
+    .map(([, init]) => JSON.parse(String(init?.body)));
+/** How many entry saves have been sent. */
+const entryWrites = () =>
+  fetchHabits.mock.calls.filter(([, init]) => init?.method === "PUT").length;
 
 beforeEach(() => {
   auth = authObserver();
   allowOwner();
-  vi.stubGlobal("fetch", fetchHabits);
+  catalog = stubFeatureFetch(fetchHabits);
 });
 
 afterEach(() => {
@@ -58,24 +81,33 @@ async function openHabits() {
   return { client, ...rendered };
 }
 
-/** The real handlers over in-memory Firestore, with the API clock at 01:30 on December 7 unless given. */
+/** The real habit and tag handlers over in-memory Firestore, with the API clock at 01:30 on December 7 unless given. */
 function memoryApi(now: () => Date = () => new Date("2026-12-06T20:00:00Z")) {
   const { db, data } = memoryFirestore();
-  const routes = createHabitRoutes(
-    async () => ({ sub: owner.uid }),
-    async (_env, uid) => createHabitRepository(db, uid),
-    now,
-  );
+  const verify = asOwner;
   const env = {
     FIREBASE_PROJECT_ID: "demo-addat",
     ALLOWED_FIREBASE_UID: owner.uid,
     OWNER_TIME_ZONE: "Asia/Kolkata",
   };
-  fetchHabits.mockImplementation(async (input, init) => {
+  const habits = createHabitRoutes(
+    verify,
+    async (_env, uid) => createHabitRepository(db, uid),
+    now,
+  );
+  const tags = createTagRoutes(verify, async (_env, uid) => createTagRepository(db, uid));
+  const handle = async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^\/api/, "");
+    const routes = path.startsWith("/tags") ? tags : habits;
     return routes.request(path, init, env);
-  });
-  return { repo: createHabitRepository(db, owner.uid), data };
+  };
+  fetchHabits.mockImplementation(handle);
+  catalog.mockImplementation(handle);
+  return {
+    repo: createHabitRepository(db, owner.uid),
+    tags: createTagRepository(db, owner.uid),
+    data,
+  };
 }
 
 /** Loads the range from `from` through today in the correction editor and returns its value input. */
@@ -636,5 +668,194 @@ describe("Streaks and heatmap after writes", () => {
     await waitFor(() =>
       expect(edit.getByRole("status")).toHaveTextContent("5,000 / 5,000 · Complete"),
     );
+  });
+});
+
+describe("Habit tags", () => {
+  const work = { id: "550e8400-e29b-41d4-a716-446655440010", name: "work", color: "#2563EB" };
+  const learning = {
+    id: "550e8400-e29b-41d4-a716-446655440011",
+    name: "learning",
+    color: "#7C3AED",
+  };
+  const health = {
+    id: "550e8400-e29b-41d4-a716-446655440012",
+    name: "health",
+    color: "#059669",
+  };
+
+  it("assigns tags at creation, shows them on Today, and edits them in History without touching entries", async () => {
+    const { repo, tags } = memoryApi();
+    const focus = await tags.create({ name: "focus", color: "#2563EB" });
+    const study = await tags.create({ name: "study", color: "#7C3AED" });
+    const page = await openHabits();
+    act(() => auth.emit(owner));
+    const form = within(await screen.findByRole("region", { name: "New habit" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "Read" } });
+    fireEvent.change(form.getByLabelText("Add a tag"), { target: { value: focus.id } });
+    fireEvent.click(form.getByRole("button", { name: "Add habit" }));
+    const row = within(await screen.findByRole("region", { name: "Read" }));
+    expect(await row.findByRole("list", { name: "Tags" })).toHaveTextContent("focus");
+
+    // One completed day, so any later effect on streaks or the heatmap would be visible.
+    fireEvent.change(row.getByLabelText("Status for Read"), { target: { value: "true" } });
+    fireEvent.click(row.getByRole("button", { name: "Save" }));
+    await row.findByText("Complete");
+    await openProgress();
+    expect(figure("Current streak").getByText("1")).toBeInTheDocument();
+    expect(cell(today)).toHaveAttribute("data-state", "complete");
+    expect(entryWrites()).toBe(1);
+
+    // Tags are edited for the whole habit in History settings.
+    const picker = settingsPicker();
+    await picker.findByRole("button", { name: "Remove focus" });
+    fireEvent.click(picker.getByRole("button", { name: "Remove focus" }));
+    fireEvent.change(picker.getByLabelText("Add a tag"), { target: { value: study.id } });
+    fireEvent.click(historyRegion().getByRole("button", { name: "Save tags" }));
+    await waitFor(() => expect(row.getByRole("list", { name: "Tags" })).toHaveTextContent("study"));
+    expect(patches()).toEqual([{ action: "setTags", tagIds: [study.id], tagRevision: 0 }]);
+    // The retag rewrote no entry, so streaks and the heatmap are exactly as before.
+    expect(entryWrites()).toBe(1);
+    expect(figure("Current streak").getByText("1")).toBeInTheDocument();
+    expect(cell(today)).toHaveAttribute("data-state", "complete");
+    await waitFor(() =>
+      expect(historyRegion().queryByRole("button", { name: "Save tags" })).toBeNull(),
+    );
+
+    // Archiving keeps the tags editable and the archive date in force.
+    fireEvent.click(historyRegion().getByRole("button", { name: "Archive habit" }));
+    await historyRegion().findByRole("option", { name: "Read (archived)" });
+    expect(screen.queryByRole("region", { name: "Read" })).not.toBeInTheDocument();
+    const archived = settingsPicker();
+    await archived.findByRole("button", { name: "Remove study" });
+    fireEvent.change(archived.getByLabelText("Add a tag"), { target: { value: focus.id } });
+    fireEvent.click(historyRegion().getByRole("button", { name: "Save tags" }));
+    await waitFor(() =>
+      expect(historyRegion().queryByRole("button", { name: "Save tags" })).toBeNull(),
+    );
+    const saved = (await repo.list(today)).habits[0];
+    expect(saved).toMatchObject({
+      archivedDate: today,
+      tagIds: [study.id, focus.id],
+      tagRevision: 2,
+    });
+    const habitId = saved?.id;
+    if (!habitId) throw new Error("Missing saved habit");
+    expect(await repo.history(habitId, { from: today, to: today })).toMatchObject([
+      { value: true, complete: true },
+    ]);
+
+    // The archived habit's tags survive a reload.
+    page.unmount();
+    await openHabits();
+    act(() => auth.emit(owner));
+    const reopened = within(await screen.findByRole("region", { name: "Habit history" }));
+    await reopened.findByRole("option", { name: "Read (archived)" });
+    const afterReload = within(reopened.getByRole("group", { name: "Tags" }));
+    expect(
+      afterReload.getAllByRole("button", { name: /^Remove (study|focus)$/ }).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps a tag draft through an unavailable tag and a conflict so each can be reviewed", async () => {
+    fetchHabits.mockResolvedValueOnce(
+      Response.json({ ...list, habits: [{ ...walk, tagIds: [work.id], tagRevision: 1 }] }),
+    );
+    catalog.mockResolvedValueOnce(Response.json([work, learning]));
+    await openHabits();
+    act(() => auth.emit(owner));
+    await screen.findByRole("region", { name: "Habit history" });
+    const picker = settingsPicker();
+    await picker.findByRole("button", { name: "Remove work" });
+
+    // The API reports a tag deleted in another tab: the catalog refreshes and the rest of the draft stays.
+    fetchHabits.mockResolvedValueOnce(
+      Response.json(
+        {
+          error:
+            "A selected tag is no longer in your catalog. Refresh your tags and review the selection.",
+          field: "tagIds",
+        },
+        { status: 400 },
+      ),
+    );
+    catalog.mockResolvedValueOnce(Response.json([learning, health]));
+    fireEvent.change(picker.getByLabelText("Add a tag"), { target: { value: learning.id } });
+    fireEvent.click(historyRegion().getByRole("button", { name: "Save tags" }));
+    const alert = await historyRegion().findByRole("alert");
+    expect(alert).toHaveTextContent("no longer in your catalog");
+    expect(alert).toHaveTextContent("Your other selections are kept");
+    expect(catalog).toHaveBeenCalledTimes(2);
+    expect(await picker.findByRole("button", { name: "Remove unavailable tag" })).toBeVisible();
+    expect(picker.getByRole("button", { name: "Remove learning" })).toBeVisible();
+    expect(picker.getByRole("status")).toHaveTextContent(
+      "1 selected tag is no longer in your catalog",
+    );
+    // Nothing is resubmitted on the owner's behalf.
+    expect(patches()).toHaveLength(1);
+
+    // The lost tag is removed by hand. The retry then meets a newer save, which is fetched for comparison.
+    fireEvent.click(picker.getByRole("button", { name: "Remove unavailable tag" }));
+    fetchHabits.mockResolvedValueOnce(
+      Response.json(
+        {
+          error: "This habit's tags were changed by another save. Review them before saving again.",
+        },
+        { status: 409 },
+      ),
+    );
+    fetchHabits.mockResolvedValueOnce(
+      Response.json({ ...list, habits: [{ ...walk, tagIds: [health.id], tagRevision: 2 }] }),
+    );
+    fireEvent.click(historyRegion().getByRole("button", { name: "Save tags" }));
+    await waitFor(() =>
+      expect(historyRegion().getByRole("alert")).toHaveTextContent(
+        "Another save changed this habit",
+      ),
+    );
+    await within(historyRegion().getByRole("alert")).findByText("health");
+    expect(historyRegion().getByRole("button", { name: "Save tags" })).toBeDisabled();
+    expect(picker.getByRole("button", { name: "Remove learning" })).toBeVisible();
+    expect(patches()).toHaveLength(2);
+
+    // "Keep my draft" retries against the refreshed revision. Nothing is sent before that choice.
+    fetchHabits.mockResolvedValueOnce(
+      Response.json({ ...walk, tagIds: [learning.id], tagRevision: 3 }),
+    );
+    fetchHabits.mockResolvedValueOnce(
+      Response.json({ ...list, habits: [{ ...walk, tagIds: [learning.id], tagRevision: 3 }] }),
+    );
+    fireEvent.click(historyRegion().getByRole("button", { name: "Keep my draft" }));
+    await waitFor(() => expect(historyRegion().queryByRole("alert")).toBeNull());
+    expect(patches()).toEqual([
+      { action: "setTags", tagIds: [work.id, learning.id], tagRevision: 1 },
+      { action: "setTags", tagIds: [learning.id], tagRevision: 1 },
+      { action: "setTags", tagIds: [learning.id], tagRevision: 2 },
+    ]);
+    await waitFor(() =>
+      expect(historyRegion().queryByRole("button", { name: "Save tags" })).toBeNull(),
+    );
+    expect(picker.queryByRole("button", { name: "Remove unavailable tag" })).toBeNull();
+  });
+
+  it("leaves saved tags alone when a draft is cancelled", async () => {
+    fetchHabits.mockResolvedValueOnce(
+      Response.json({ ...list, habits: [{ ...walk, tagIds: [work.id], tagRevision: 4 }] }),
+    );
+    catalog.mockResolvedValueOnce(Response.json([work, learning]));
+    await openHabits();
+    act(() => auth.emit(owner));
+    await screen.findByRole("region", { name: "Habit history" });
+    const picker = settingsPicker();
+    await picker.findByRole("button", { name: "Remove work" });
+    // Nothing is pending until the owner changes the selection.
+    expect(picker.queryByRole("button", { name: "Save tags" })).toBeNull();
+    fireEvent.click(picker.getByRole("button", { name: "Remove work" }));
+    fireEvent.change(picker.getByLabelText("Add a tag"), { target: { value: learning.id } });
+    fireEvent.click(historyRegion().getByRole("button", { name: "Cancel" }));
+    await picker.findByRole("button", { name: "Remove work" });
+    expect(picker.queryByRole("button", { name: "Remove learning" })).toBeNull();
+    expect(picker.queryByRole("button", { name: "Save tags" })).toBeNull();
+    expect(patches()).toEqual([]);
   });
 });

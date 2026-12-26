@@ -86,7 +86,7 @@ Year SHALL label a milestone overdue exactly when it is open and its target date
 
 ### Requirement: Explicit moves between years
 
-The owner SHALL be able to move a milestone to another year as one change preserving its identity, title, notes and completion. A dated milestone MUST have a valid replacement date in the destination year or an explicit choice to clear the date. A successful move SHALL keep the source year open, announce the destination and update both years' lists and counts.
+The owner SHALL be able to move a milestone to another year as one change preserving its identity, title, notes, assigned tags and completion. A dated milestone MUST have a valid replacement date in the destination year or an explicit choice to clear the date. A successful move SHALL keep the source year open, announce the destination and update both years' lists and counts.
 
 #### Scenario: Move a leap-day milestone
 
@@ -99,6 +99,12 @@ The owner SHALL be able to move a milestone to another year as one change preser
 
 - **WHEN** the owner moves an undated milestone or explicitly clears a dated milestone's target during a move
 - **THEN** the destination contains the undated milestone and only the destination counts it
+
+#### Scenario: Carry tags across years
+
+- **WHEN** the owner moves a tagged milestone from 2027 to 2028 and later reopens the destination year
+- **THEN** it appears once with the same assignment and is absent from 2027
+- **AND** a request combining a year move with a different tag selection is rejected without changing either year
 
 ### Requirement: Confirmed deletion
 
@@ -157,3 +163,13 @@ Year SHALL expose the selected view and year, progress, completion, overdue stat
 - **WHEN** the owner uses a keyboard at 320 CSS pixels with long titles, notes and a validation error
 - **THEN** all content and actions remain reachable without clipping or page-wide horizontal scrolling
 - **AND** status changes are available to assistive technology
+
+### Requirement: Milestone assignments
+
+The owner SHALL be able to assign, replace and clear tags on open and completed milestones in any supported year. Year SHALL show each milestone's current tags. Assignment edits MUST preserve completion, counts, ordering, dates, notes and overdue status. Checking and reopening MUST preserve tags.
+
+#### Scenario: Edit one of two goals
+
+- **WHEN** the owner creates two goals with the same title, assigns work to one, completes it and replaces work with learning
+- **THEN** Year still shows one of two complete and only the completed goal shows learning after reload
+- **AND** reopening keeps learning and clearing it leaves both goals open in the same order

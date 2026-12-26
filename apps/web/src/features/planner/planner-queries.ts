@@ -7,6 +7,8 @@ import type { Plan, PlannerWrite } from "@repo/schemas/planner";
 import type { VerifiedSession } from "@/features/auth/auth.types";
 import { RequestError } from "@/shared/http/request.types";
 import { readWeek, sendChange } from "@/features/planner/planner-client";
+import { isTagAssignmentError } from "@/features/tags/tag-assignment";
+import { useRefreshTags } from "@/features/tags/tag-queries";
 
 const prefix = (s: VerifiedSession) => [...s.key, "planner"] as const;
 const key = (s: VerifiedSession, monday: string) => [...prefix(s), monday] as const;
@@ -89,10 +91,16 @@ export async function refreshWeeks(
 /** Refresh before settling a save or presenting a conflict. */
 export function usePlannerSave(session: VerifiedSession, monday: string) {
   const client = useQueryClient();
+  const refreshTags = useRefreshTags(session);
   return useMutation({
     mutationFn: (w: PlannerWrite) => sendChange(session, w),
     retry: false,
     gcTime: 0,
+    // A rejected tag is reviewed against the refreshed catalog. The draft stays open
+    // and nothing is sent again until the owner decides.
+    onError: async (error) => {
+      if (isTagAssignmentError(error)) await refreshTags();
+    },
     onSettled: (_, error, w) => {
       if (!error || (error instanceof RequestError && [404, 409].includes(error.status)))
         return refreshWeeks(client, session, monday, w);

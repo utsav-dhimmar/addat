@@ -19,7 +19,7 @@ import { memoryFirestore } from "../../api/tests/memory-firestore";
 import type { VerifiedSession } from "@/features/auth/auth.types";
 import { HabitBoard } from "@/features/habits/habit-board";
 import { habitHistoryKey, habitTodayKey, useHabitRollover } from "@/features/habits/habit-queries";
-import { testQueryClient } from "./test-utils";
+import { stubFeatureFetch, testQueryClient } from "./test-utils";
 
 const id = "550e8400-e29b-41d4-a716-446655440000";
 const read: HabitSummary = {
@@ -27,6 +27,8 @@ const read: HabitSummary = {
   name: "Read",
   startDate: "2026-12-01",
   archivedDate: null,
+  tagIds: [],
+  tagRevision: 0,
   type: "boolean",
 };
 const session: VerifiedSession = {
@@ -104,7 +106,7 @@ const confirmedDate = () => client.getQueryData<HabitList>(habitTodayKey(session
 beforeEach(() => {
   vi.useFakeTimers();
   fetchApi.mockImplementation(async () => Response.json(listAt(answer)));
-  vi.stubGlobal("fetch", fetchApi);
+  stubFeatureFetch(fetchApi);
   client = testQueryClient();
   // Half past five in the evening, Kolkata.
   at("2026-12-07T12:00:00Z", "2026-12-07");

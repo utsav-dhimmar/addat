@@ -2,7 +2,14 @@ import { it, expect } from "vitest";
 import { milestoneProgress } from "../src/milestone";
 it("orders tied dates consistently and counts confirmed completions without shifting rows", () => {
   const year = { year: "2027", today: "2027-04-02", timeZone: "UTC" };
-  const start = { year: year.year, title: "Trip", notes: "", done: false, revision: 1 };
+  const start = {
+    year: year.year,
+    title: "Trip",
+    notes: "",
+    done: false,
+    revision: 1,
+    tagIds: new Array<string>(),
+  };
   const items = [null, "2027-04-02", "2027-04-01", "2027-04-01", "2027-04-03"].map(
     (targetDate, i) => ({ ...start, targetDate, id: String(i) }),
   );

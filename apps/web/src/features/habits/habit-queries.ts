@@ -9,7 +9,12 @@ import {
 import { ownerDay } from "@repo/domain/habit-tracking";
 import type { HistoryRange, HabitList } from "@repo/schemas/habit";
 import type { VerifiedSession } from "@/features/auth/auth.types";
-import { listHabitHistory, listHabits, mutateHabit } from "@/features/habits/habit-client";
+import {
+  HabitRequestError,
+  listHabitHistory,
+  listHabits,
+  mutateHabit,
+} from "@/features/habits/habit-client";
 import type { HabitMutation } from "@/features/habits/habit.types";
 
 // A scheduled read waits past owner midnight so a timer firing a moment early
@@ -165,7 +170,11 @@ export function useHabitProgressHistory(session: VerifiedSession, id: string, ra
   return { ...history, retry: () => void history.refetch() };
 }
 
-/** Invalidates only habits beneath the current observation after a write. */
+/**
+ * Invalidates only habits beneath the current observation after a write. A rejected
+ * write leaves confirmed data alone, except for a conflict: its draft is reviewed
+ * against refreshed values, so the list is read again before the owner retries.
+ */
 export function useHabitMutation(session: VerifiedSession) {
   const client = useQueryClient();
   return useMutation({
@@ -174,6 +183,11 @@ export function useHabitMutation(session: VerifiedSession) {
     mutationFn: (change: HabitMutation) => mutateHabit(session, change),
     onSuccess: async () => {
       if (!session.signal.aborted) {
+        await client.invalidateQueries({ queryKey: habitKeys(session) });
+      }
+    },
+    onError: async (error) => {
+      if (!session.signal.aborted && error instanceof HabitRequestError && error.status === 409) {
         await client.invalidateQueries({ queryKey: habitKeys(session) });
       }
     },

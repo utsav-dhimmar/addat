@@ -23,6 +23,7 @@ import type { TokenVerifier } from "../auth/owner-service";
 import { requireOwner } from "../auth/require-owner";
 import { connectFirestore } from "../firestore";
 import { plannerRepository, PlannerError } from "./planner-repository";
+import { TagAssignmentError, tagAssignmentResponse } from "../tags/tag-lookup";
 import { milestoneRepository } from "./milestone-repository";
 import {
   milestoneQuerySchema,
@@ -38,7 +39,7 @@ const content = <T extends z.ZodType>(schema: T) => ({ "application/json": { sch
 const body = <T extends z.ZodType>(schema: T) => ({ required: true, content: content(schema) });
 const error = (description: string) => ({ description, content: content(errorResponseSchema) });
 const errors = {
-  400: error("Invalid planner input"),
+  400: error("Invalid planner input, or a tag that is not in your catalog"),
   401: error("Unauthorized"),
   403: error("Forbidden"),
   404: error("Missing record"),
@@ -55,7 +56,7 @@ const milestones = createRoute({
   operationId: "getMilestones",
   path: "/planner/milestones",
   description:
-    "List milestones for a calendar year (0100–9999). Defaults to the current owner year.",
+    "List milestones for a calendar year (0100–9999). Defaults to the current owner year. Each milestone carries its current tagIds.",
   request: { query: milestoneQuerySchema },
   responses: {
     200: { description: "One calendar year", content: content(milestoneYearSchema) },
@@ -71,7 +72,7 @@ const saveMilestone = createRoute({
   operationId: "saveMilestone",
   path: milestonePath,
   description:
-    "Use revision zero to create or the saved revision to replace. A target date must be in the selected year. Moving preserves title, notes and completion.",
+    "Use revision zero to create or the saved revision to replace. A target date must be in the selected year. Moving preserves title, notes, completion and tags, and a move that also changes any of them is rejected. Omit tagIds to keep the saved selection; an array replaces it and an empty array clears it.",
   request: { params: milestoneParamsSchema, body: body(saveMilestoneSchema) },
   responses: { 200: milestoneSaved, 201: milestoneSaved, ...errors },
 });
@@ -90,6 +91,8 @@ const read = createRoute({
   method: "get",
   operationId: "getPlannerWeek",
   path: "/planner/week",
+  description:
+    "One resolved week. Every task row carries its effective tagIds and tagOverride, which is true when the selection is set for that date only. Templates list their dated title and tag changes.",
   request: { query: z.strictObject({ date: dateSchema.optional() }) },
   responses: { 200: { description: "Resolved week", content: content(planSchema) }, ...errors },
 });
@@ -106,6 +109,8 @@ const task = createRoute({
   method: "put",
   operationId: "savePlannerTask",
   path: "/planner/tasks/{taskId}",
+  description:
+    "Create or replace a dated one-off task. Omit tagIds to keep the saved selection; an array replaces it and an empty array clears it.",
   request: { params: taskParams, body: body(saveTaskSchema) },
   responses: { ...update, 201: saved },
 });
@@ -122,6 +127,8 @@ const create = createRoute({
   method: "put",
   operationId: "createWeekdayTemplate",
   path: "/planner/templates/{templateId}",
+  description:
+    "Start a template on a matching date today or later. Omit tagIds to start untagged; a selection applies from the first date until a later tag change.",
   request: { params: templateParams, body: body(createTemplateSchema) },
   responses: { 201: saved, ...errors },
 });
@@ -130,6 +137,8 @@ const schedule = createRoute({
   method: "patch",
   operationId: "editWeekdayTemplate",
   path: "/planner/templates/{templateId}",
+  description:
+    "Rename, setTags or stop from a matching date covered today or later. A change applies until the next change of its kind, so a rename leaves the tags alone and setTags leaves the titles alone. setTags replaces the whole set from that date; an empty array clears it.",
   request: { params: templateParams, body: body(scheduleEditSchema) },
   responses: update,
 });
@@ -142,6 +151,8 @@ const occurrence = createRoute({
     params: templateParams.extend({ date: dateSchema }),
     body: body(occurrenceEditSchema),
   },
+  description:
+    "Rename once, complete, reopen, skip, restore, setTags or resetTags for one covered date. setTags and resetTags need an open, unskipped date and check both revisions. setTags replaces the tags of that date only, even with an empty array; resetTags returns the date to the template tags. Completing keeps the tags in effect until the date is reopened.",
   responses: update,
 });
 
@@ -176,6 +187,7 @@ export function createPlannerRoutes(
     },
   );
   app.onError((e, c) => {
+    if (e instanceof TagAssignmentError) return c.json(tagAssignmentResponse, 400);
     const status =
       e instanceof PlannerError
         ? e.status

@@ -16,6 +16,7 @@ import {
 import { createHabitRepository, HabitRepositoryError } from "./habit-repository";
 import type { HabitRepository } from "./habit-repository.types";
 import { requireHabitCalendar } from "./require-habit-calendar";
+import { tagAssignmentResponse, TagAssignmentError } from "../tags/tag-lookup";
 
 type OpenHabitRepository = (env: WorkerEnv["Bindings"], uid: string) => Promise<HabitRepository>;
 
@@ -47,6 +48,8 @@ export function createHabitRoutes(
     if (error instanceof HTTPException && error.status === 400) {
       return c.json({ error: "Invalid habit input" }, 400);
     }
+    // An unavailable tag is a field error, so the SPA can refresh its catalog and keep the draft.
+    if (error instanceof TagAssignmentError) return c.json(tagAssignmentResponse, 400);
     if (error instanceof HabitRepositoryError) {
       switch (error.kind) {
         case "missing":
@@ -57,6 +60,14 @@ export function createHabitRoutes(
           return c.json({ error: "Value does not match the habit type" }, 400);
         case "archived":
           return c.json({ error: "This habit is archived" }, 409);
+        case "staleTags":
+          return c.json(
+            {
+              error:
+                "This habit's tags were changed by another save. Review them before saving again.",
+            },
+            409,
+          );
       }
     }
     return c.json({ error: "Habit storage unavailable" }, 503);

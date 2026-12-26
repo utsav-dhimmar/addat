@@ -218,7 +218,12 @@ export function TagCatalog({ session }: { session: VerifiedSession }) {
               <Trash2 aria-hidden="true" />
             </AlertDialogMedia>
             <AlertDialogTitle className="wrap-anywhere">Delete {deleting?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>This removes the tag from your catalog.</AlertDialogDescription>
+            {/* The warning names every place the label is used, so the owner knows items are kept. */}
+            <AlertDialogDescription>
+              This removes {deleting?.name} from your catalog and its label from every item in
+              Habits and Planner, including archived and completed items. The items themselves are
+              kept.
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {mutation.isError ? (
             <Alert role="alert" variant="destructive">

@@ -11,7 +11,7 @@ import {
   useHabitMutation,
   useRefreshHabitHistory,
 } from "@/features/habits/habit-queries";
-import { tagKeys, useTagCatalog } from "@/features/tags/tag-queries";
+import { tagKeys, tagListQueryOptions, useTagCatalog } from "@/features/tags/tag-queries";
 import { testQueryClient } from "./test-utils";
 
 const id = "550e8400-e29b-41d4-a716-446655440000";
@@ -152,6 +152,102 @@ describe("feature-owned query behavior", () => {
       await write;
     });
     expect(client.getQueryState(tagKeys(session))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(habitTodayKey(session))?.isInvalidated).toBe(false);
+  });
+
+  it("supersedes an in-flight catalog refresh when a confirmed delete is applied", async () => {
+    const stale = pendingResponse();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json([]));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = testQueryClient();
+    client.setQueryData(tagKeys(session), [tag]);
+    client.setQueryData(habitTodayKey(session), list);
+    const { result } = renderHook(() => useTagCatalog(session), { wrapper: wrapper(client) });
+    const read = client.refetchQueries({ queryKey: tagKeys(session) });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await result.current.mutation.mutateAsync({ method: "DELETE", id });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    });
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(client.getQueryData(tagKeys(session))).toEqual([]);
+    await act(async () => {
+      stale.finish(Response.json([tag]));
+      await read;
+    });
+    expect(client.getQueryData(tagKeys(session))).toEqual([]);
+    expect(client.getQueryState(tagKeys(session))?.fetchStatus).toBe("idle");
+    expect(client.getQueryState(habitTodayKey(session))?.isInvalidated).toBe(false);
+  });
+
+  it("cancels a stale catalog read before a confirmed delete updates the cache", async () => {
+    const stale = pendingResponse();
+    const deletion = pendingResponse();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(deletion.promise)
+      .mockResolvedValueOnce(Response.json([]));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = testQueryClient();
+    client.setQueryData(tagKeys(session), [tag]);
+    client.setQueryData(habitTodayKey(session), list);
+    // A refresh is in flight with nobody observing the catalog.
+    const read = client
+      .fetchQuery({ ...tagListQueryOptions(session), staleTime: 0 })
+      .catch(() => undefined);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const { result, unmount } = renderHook(() => useTagCatalog(session), {
+      wrapper: wrapper(client),
+    });
+    const write = result.current.mutation.mutateAsync({ method: "DELETE", id });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    // The catalog view closes before the deletion is confirmed, so no observer remains.
+    unmount();
+    await act(async () => {
+      deletion.finish(new Response(null, { status: 204 }));
+      await write;
+    });
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(client.getQueryData(tagKeys(session))).toEqual([]);
+    // The old read answers last, with the deleted tag, and is ignored.
+    await act(async () => {
+      stale.finish(Response.json([tag]));
+      await read;
+    });
+    expect(client.getQueryData(tagKeys(session))).toEqual([]);
+    expect(client.getQueryState(tagKeys(session))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(habitTodayKey(session))?.isInvalidated).toBe(false);
+  });
+
+  it("gives a recreated tag its own identity without touching habit freshness", async () => {
+    const recreated = { ...tag, id: "550e8400-e29b-41d4-a716-446655440001" };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json(recreated))
+      .mockResolvedValueOnce(Response.json([recreated]));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = testQueryClient();
+    client.setQueryData(tagKeys(session), [tag]);
+    client.setQueryData(habitTodayKey(session), list);
+    const { result } = renderHook(() => useTagCatalog(session), { wrapper: wrapper(client) });
+    await act(async () => {
+      await result.current.mutation.mutateAsync({ method: "DELETE", id });
+      await result.current.mutation.mutateAsync({
+        method: "POST",
+        value: { name: tag.name, color: tag.color },
+      });
+    });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/tags");
+    // The same name returns under a new ID; nothing refers to the deleted one.
+    expect(client.getQueryData(tagKeys(session))).toEqual([recreated]);
+    expect(client.getQueryData(habitTodayKey(session))).toEqual(list);
     expect(client.getQueryState(habitTodayKey(session))?.isInvalidated).toBe(false);
   });
 

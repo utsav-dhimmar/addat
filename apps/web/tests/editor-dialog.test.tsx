@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CreateHabitForm } from "@/features/habits/habit-forms";
 import { TagCatalog } from "@/features/tags/tag-catalog";
 import type { VerifiedSession } from "@/features/auth/auth.types";
-import { renderWithQuery } from "./test-utils";
+import { renderWithQuery, stubFeatureFetch } from "./test-utils";
 
 const session: VerifiedSession = {
   key: ["planner-session", "owner", 1],
@@ -45,9 +45,11 @@ it("opens a blank habit editor, keeps failed saves editable and closes after suc
         type: "boolean",
         startDate: "2026-12-19",
         archivedDate: null,
+        tagIds: [],
+        tagRevision: 0,
       }),
     );
-  vi.stubGlobal("fetch", api);
+  stubFeatureFetch(api);
   renderWithQuery(<CreateHabitForm session={session} />);
   const trigger = screen.getByRole("button", { name: "New habit" });
   expect(screen.queryByLabelText("Name")).toBeNull();
@@ -73,6 +75,7 @@ it("cancels a tag edit without saving and starts a fresh tag", async () => {
     .mockResolvedValueOnce(
       Response.json([{ id: crypto.randomUUID(), name: "work", color: "#123456" }]),
     );
+  // The Tags page's own read is the catalog, so it takes the plain stub.
   vi.stubGlobal("fetch", api);
   renderWithQuery(<TagCatalog session={session} />);
   fireEvent.click(await screen.findByRole("button", { name: "Edit work" }));

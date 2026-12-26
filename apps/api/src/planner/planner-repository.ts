@@ -4,14 +4,22 @@ import { changeOccurrence, occurrence, revise, weekdayOf } from "@repo/domain/pl
 import {
   exceptionSchema,
   planSchema,
-  scheduleSchema,
-  taskSchema,
+  storedScheduleSchema,
+  storedTaskSchema,
   weekTextSchema,
 } from "@repo/schemas/planner";
-import type { Exception, PlannerWrite, Task, Schedule } from "@repo/schemas/planner";
+import type {
+  Exception,
+  PlannerWrite,
+  Schedule,
+  StoredSchedule,
+  StoredTask,
+  Task,
+} from "@repo/schemas/planner";
 import { firestoreOwnerKey, readFirestoreDocuments, runFirestoreTransaction } from "../firestore";
 import { firestoreDocumentSchema, transactionSchema } from "../firestore.schemas";
 import type { Firestore, FirestoreDocument } from "../firestore.types";
+import { availableTagIds, requireTagAssignment } from "../tags/tag-lookup";
 
 export class PlannerError extends Error {
   constructor(readonly status: 400 | 404 | 409) {
@@ -26,24 +34,44 @@ const queryRows = z.array(
   ]),
 );
 const recordSchema = z.union([
-  taskSchema,
+  storedTaskSchema,
   exceptionSchema,
   z.strictObject({ deleted: z.literal(true), revision: z.int() }),
 ]);
 function decode(doc: FirestoreDocument): unknown {
   return JSON.parse(doc.fields.data?.stringValue ?? "");
 }
+/** Dated changes are strictly increasing and all fall on the template's weekday. */
+function ordered(s: StoredSchedule, points: readonly { date: string }[]) {
+  return points.every(
+    (t, i) => weekdayOf(t.date) === s.weekday && t.date > (points[i - 1]?.date ?? ""),
+  );
+}
 function schedule(doc: FirestoreDocument) {
-  const s = scheduleSchema.parse(decode(doc));
+  const s = storedScheduleSchema.parse(decode(doc));
+  // Live changes begin at the start date. Only a stop on that date leaves none.
+  const begins = s.titles.length > 0 ? s.titles[0]?.date === s.start : s.stop !== null;
   if (
     !doc.name.endsWith("/" + s.id) ||
-    s.start !== s.titles[0]?.date ||
-    s.titles.some(
-      (t, i) => weekdayOf(t.date) !== s.weekday || t.date <= (s.titles[i - 1]?.date ?? ""),
-    )
+    !begins ||
+    !ordered(s, s.titles) ||
+    !ordered(s, s.tags) ||
+    s.detached.some((d) => !ordered(s, d.titles) || !ordered(s, d.tags))
   )
     throw Error("Bad schedule");
   return s;
+}
+/** The schedule as shown to the owner. Portions detached by a stop are storage-only. */
+function shown(s: StoredSchedule): Schedule {
+  return {
+    id: s.id,
+    revision: s.revision,
+    weekday: s.weekday,
+    start: s.start,
+    stop: s.stop,
+    titles: s.titles,
+    tags: s.tags,
+  };
 }
 function matchRevision(current: number, requested: number) {
   if (current !== requested) throw new PlannerError(409);
@@ -97,7 +125,7 @@ export function plannerRepository(db: Firestore, uid: string) {
             !dates.includes(value.date)
           )
             throw Error("Bad task");
-          if ("id" in value) tasks.push(value);
+          if ("id" in value) tasks.push({ ...value, tagOverride: false });
           else exceptions.set(id, value);
         }
         for (const s of templates) {
@@ -106,6 +134,19 @@ export function plannerRepository(db: Firestore, uid: string) {
           const item = occurrence(s, day, exceptions.get(s.id + "_" + day));
           if (item) tasks.push(item);
         }
+        const listed = templates.filter((s) => !s.stop || (s.stop > today && s.stop > s.start));
+        // One batched read decides which referenced tags still exist. A tag that
+        // was deleted is left out; the read failing is a service error instead.
+        const live = await availableTagIds(
+          db,
+          uid,
+          [
+            ...tasks.flatMap((t) => t.tagIds),
+            ...listed.flatMap((s) => s.tags.flatMap((t) => t.tagIds)),
+          ],
+          transaction,
+        );
+        const keep = (tagIds: readonly string[]) => tagIds.filter((id) => live.has(id));
         return planSchema.parse({
           monday,
           dates,
@@ -113,8 +154,13 @@ export function plannerRepository(db: Firestore, uid: string) {
           today,
           timeZone,
           text: doc ? decode(doc) : emptyText,
-          tasks: tasks.toSorted((a, b) => a.id.localeCompare(b.id)),
-          templates: templates.filter((s) => !s.stop || (s.stop > today && s.stop > s.start)),
+          tasks: tasks
+            .map((t) => ({ ...t, tagIds: keep(t.tagIds) }))
+            .toSorted((a, b) => a.id.localeCompare(b.id)),
+          templates: listed.map((s) => ({
+            ...shown(s),
+            tags: s.tags.map((t) => ({ date: t.date, tagIds: keep(t.tagIds) })),
+          })),
         });
       } finally {
         await db.request(":rollback", { transaction });
@@ -139,6 +185,10 @@ export function plannerRepository(db: Firestore, uid: string) {
           if (!doc) throw new PlannerError(404);
           return schedule(doc);
         };
+        // A supplied selection is checked against the owner's catalog inside this
+        // transaction, and again on retry. An omitted one is never read.
+        const assigned = (tagIds: readonly string[] | undefined) =>
+          tagIds === undefined ? undefined : requireTagAssignment(db, get, uid, tagIds);
         if (w.kind === "text") {
           const name = path("weeks", w.id);
           const doc = await get(name);
@@ -154,12 +204,15 @@ export function plannerRepository(db: Firestore, uid: string) {
           const name = path("templates", w.id);
           if (await get(name)) throw new PlannerError(409);
           if (start < today() || weekdayOf(start) !== weekday) throw new PlannerError(400);
-          const next: Schedule = {
+          await assigned(w.value.tagIds);
+          const next: StoredSchedule = {
             id: w.id,
             revision: 1,
             start,
             weekday,
             titles: [{ date: start, title }],
+            tags: w.value.tagIds?.length ? [{ date: start, tagIds: w.value.tagIds }] : [],
+            detached: [],
             stop: null,
           };
           return save(name, next);
@@ -169,6 +222,7 @@ export function plannerRepository(db: Firestore, uid: string) {
           matchRevision(s.revision, w.value.revision);
           const next = revise(s, w.value, today());
           if (!next) throw new PlannerError(400);
+          await assigned(w.value.action === "setTags" ? w.value.tagIds : undefined);
           return save(path("templates", w.id), next);
         }
         const id = w.kind === "occurrence" ? w.id + "_" + w.date : w.id;
@@ -182,31 +236,38 @@ export function plannerRepository(db: Firestore, uid: string) {
           matchRevision(old?.revision ?? 0, w.value.revision);
           const next = changeOccurrence(s, w.date, w.value, old);
           if (!next) throw new PlannerError(400);
+          await assigned(w.value.action === "setTags" ? w.value.tagIds : undefined);
           return save(name, next, w.date);
         }
         const expected = Number(w.value.revision);
         if (!old && (id.includes("_") || w.kind === "delete" || expected !== 0))
           throw new PlannerError(404);
         if (old && "deleted" in old) throw new PlannerError(409);
+        // An exception becomes a one-off with this save. It keeps the tags it
+        // resolved to, as a one-off keeps its own, unless the request replaces them.
+        let carried: string[] = [];
         if (old && !("id" in old)) {
           const s = await load(old.templateId);
           matchRevision(s.revision, Number(w.value.templateRevision));
           const item = occurrence(s, old.date, old);
           if (!item || item.templateId) throw new PlannerError(409);
-        }
+          carried = item.tagIds;
+        } else if (old) carried = old.tagIds;
         matchRevision(old?.revision ?? 0, expected);
         const revision = expected + 1;
         if (w.kind === "delete") {
           const marker = { deleted: true, revision };
           return save(name, marker);
         }
-        const task: Task = {
+        await assigned(w.value.tagIds);
+        const task: StoredTask = {
           ...w.value,
           id,
           revision,
           templateId: null,
           templateRevision: null,
           skipped: false,
+          tagIds: w.value.tagIds ?? carried,
         };
         return save(name, task, task.date);
       });

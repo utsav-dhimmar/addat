@@ -4,8 +4,12 @@ import {
   normalizeTagName,
   tagParamsSchema,
   tagNameSchema,
+  tagSelectionLimit,
+  tagSelectionSchema,
   updateTagSchema,
 } from "../src/tag";
+
+const ids = Array.from({ length: 6 }, (_, i) => `0b6aa72a-2d63-4c02-8a2c-6a5f420ee49${i}`);
 
 describe("tag schemas", () => {
   it("trims names, preserves display case, and canonicalizes color", () => {
@@ -40,5 +44,36 @@ describe("tag schemas", () => {
     }
     expect(tagParamsSchema.safeParse({}).success).toBe(false);
     expect(tagParamsSchema.safeParse({ tagId: 42 }).success).toBe(false);
+  });
+
+  it("accepts an empty selection and up to five distinct tags", () => {
+    expect(tagSelectionLimit).toBe(5);
+    expect(tagSelectionSchema.parse([])).toEqual([]);
+    const five = ids.slice(0, 5);
+    const first = five[0];
+    if (!first) throw new Error("Missing fixture");
+    expect(tagSelectionSchema.safeParse(five).success).toBe(true);
+    // A case variant is the same tag, stored in canonical lowercase.
+    expect(tagSelectionSchema.parse([first.toUpperCase(), ...five.slice(1)])).toEqual(five);
+    for (const bad of [ids, [...five, ids[5]], [first, first.toUpperCase(), ...five.slice(1)]])
+      expect(tagSelectionSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it("rejects malformed selections and duplicate identities", () => {
+    const [id] = ids;
+    if (id === undefined) throw new Error("Missing fixture");
+    for (const bad of [
+      id,
+      [id, "not-a-uuid"],
+      [id, ""],
+      [id, "0b6aa72a2d634c028a2c6a5f420ee498"],
+      [id, 42],
+      [id, null],
+      [id, id],
+      [id, id.toUpperCase()],
+      { tagIds: [id] },
+    ])
+      expect(tagSelectionSchema.safeParse(bad).success).toBe(false);
+    expect(tagSelectionSchema.safeParse(undefined).success).toBe(false);
   });
 });

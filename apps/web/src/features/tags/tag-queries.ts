@@ -19,6 +19,36 @@ export function tagListQueryOptions(session: VerifiedSession) {
   });
 }
 
+/**
+ * The session's catalog for assignment labels and pickers, sharing the Tags page's
+ * read. `loaded` keeps a confirmed catalog available after a failed refresh, so
+ * labels never fall back to showing nothing while a rename or deletion is pending.
+ * With `enabled` false nothing is requested, though an already cached catalog is used.
+ */
+export function useTagList(session: VerifiedSession, enabled = true) {
+  const list = useQuery({ ...tagListQueryOptions(session), enabled });
+  return {
+    tags: list.data ?? [],
+    loaded: list.data !== undefined,
+    pending: enabled && list.isPending,
+    failed: list.isError,
+    retry: () => void list.refetch(),
+  };
+}
+
+/**
+ * Refreshes the catalog after the API rejects a selection. Only tags beneath the
+ * current observation are invalidated; nothing happens once its lifetime ends.
+ */
+export function useRefreshTags(session: VerifiedSession) {
+  const client = useQueryClient();
+  return useCallback(async () => {
+    if (!session.signal.aborted) {
+      await client.invalidateQueries({ queryKey: tagKeys(session) });
+    }
+  }, [client, session]);
+}
+
 /** Owns the catalog read, its retry action and confirmed-delete cache updates. */
 export function useTagCatalog(session: VerifiedSession) {
   const client = useQueryClient();
@@ -30,6 +60,8 @@ export function useTagCatalog(session: VerifiedSession) {
     onSuccess: async (_result, change) => {
       if (session.signal.aborted) return;
       if (change.method === "DELETE") {
+        await client.cancelQueries({ queryKey: tagKeys(session) });
+        if (session.signal.aborted) return;
         client.setQueryData<Tag[]>(tagKeys(session), (tags) =>
           tags?.filter((tag) => tag.id !== change.id),
         );

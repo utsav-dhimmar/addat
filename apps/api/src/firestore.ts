@@ -139,6 +139,7 @@ export async function runFirestoreTransaction<T>(
   run: (
     get: (name: string) => Promise<FirestoreDocument | undefined>,
     writes: FirestoreWrite[],
+    transaction: string,
   ) => Promise<T>,
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
@@ -146,10 +147,14 @@ export async function runFirestoreTransaction<T>(
     const { transaction } = started;
     const writes: FirestoreWrite[] = [];
     try {
-      const result = await run(async (name) => {
-        const documents = await readFirestoreDocuments(db, [name], transaction);
-        return documents.get(name);
-      }, writes);
+      const result = await run(
+        async (name) => {
+          const documents = await readFirestoreDocuments(db, [name], transaction);
+          return documents.get(name);
+        },
+        writes,
+        transaction,
+      );
       if (writes.length) await db.request(":commit", { transaction, writes });
       else await db.request(":rollback", { transaction });
       return result;
