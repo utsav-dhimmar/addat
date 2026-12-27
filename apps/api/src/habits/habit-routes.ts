@@ -2,6 +2,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { TokenVerifier } from "../auth/owner-service";
+import type { ReadSignOutAt } from "../auth/owner-session-store";
 import { requireOwner } from "../auth/require-owner";
 import { connectFirestore } from "../firestore";
 import type { WorkerEnv } from "../worker-env";
@@ -27,6 +28,7 @@ export function createHabitRoutes(
   verify?: TokenVerifier,
   openRepository = openHabitRepository,
   now = () => new Date(),
+  readSignOutAt?: ReadSignOutAt,
 ) {
   const routes = new OpenAPIHono<WorkerEnv>({
     defaultHook: (result, c) => {
@@ -40,7 +42,7 @@ export function createHabitRoutes(
       c.header("Cache-Control", "no-store");
       await next();
     },
-    requireOwner(verify),
+    requireOwner(verify, readSignOutAt),
     requireHabitCalendar,
   );
 

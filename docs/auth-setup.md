@@ -10,6 +10,17 @@ The client and Worker project IDs must match. If a user is recreated and gets a 
 
 For a production web build, supply the four public Firebase settings as build environment variables. They take precedence over local dotenv values. Configure `FIREBASE_PROJECT_ID` as a deployed Worker variable in Cloudflare and set the owner binding with `pnpm --filter @repo/api exec wrangler secret put ALLOWED_FIREBASE_UID`.
 
+## Sign out
+
+Sign out ends the owner's session on every device. The next protected request
+on another device returns HTTP 401 and the app shows “Your session expired.
+Sign in again.” Sign in with Google on any device you want to keep using.
+
+If the server cannot confirm sign-out within five seconds, the app still
+signs out on the current device and shows “You signed out on this device.
+Other sessions may still be signed in.” To end those sessions, sign in
+again once service is restored and choose **Sign out**.
+
 ## Habit calendar
 
 Set `OWNER_TIME_ZONE` in the root `.env` for local tracking and in the deployed environment's Wrangler `vars` for production. Use the owner's IANA timezone, such as `Asia/Kolkata` or `America/New_York`. Restart the local Worker after changing the setting. Habit requests use this timezone to decide which calendar date is today and return HTTP 503 when it is missing or invalid. Keep the timezone consistent across deployments for the same tracker.

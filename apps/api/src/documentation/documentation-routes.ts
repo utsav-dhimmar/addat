@@ -24,6 +24,8 @@ export function createDocumentationRoutes(getDocument: () => object) {
         url: "/openapi.yaml",
         pageTitle: "Addat API Reference",
         bundle: false,
+        // Re-pin Scalar 1.89.0 when upgrading the Hono integration and verify /docs renders.
+        cdn: "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.89.0",
         proxyUrl: "",
       }),
     )

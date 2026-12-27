@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { observeAuth, signInWithGoogle, signOutOfGoogle } from "@/features/auth/auth-client";
 import { AuthAccessError, verifySession } from "@/features/auth/session-query";
 import { authObserver, owner } from "./auth-harness";
-import { createTestRouter, renderWithQuery, testQueryClient } from "./test-utils";
+import { createTestRouter, deferred, renderWithQuery, testQueryClient } from "./test-utils";
 
 vi.mock("@/features/auth/auth-client", async (original) => ({
   ...(await original<typeof import("@/features/auth/auth-client")>()),
@@ -17,6 +17,8 @@ vi.mock("@/features/auth/session-query", async (original) => ({
   ...(await original<typeof import("@/features/auth/session-query")>()),
   verifySession: vi.fn(),
 }));
+
+vi.mock("@/features/auth/sign-out", { spy: true });
 
 let auth: ReturnType<typeof authObserver>;
 const fetchMock = vi.fn<typeof fetch>();
@@ -122,6 +124,105 @@ describe("protected layout gate", () => {
     expect(await screen.findByText(/does not have access/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(signOutOfGoogle).toHaveBeenCalledOnce());
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("posts with a fresh bearer token before signing out locally", async () => {
+    const signOutResponse = deferred<Response>();
+    let token = "earlier-token";
+    vi.mocked(verifySession).mockResolvedValue({ uid: owner.uid });
+    vi.mocked(signOutOfGoogle).mockResolvedValue();
+    fetchMock.mockImplementation(async (url) =>
+      url === "/api/auth/sign-out" ? signOutResponse.promise : Response.json([]),
+    );
+    await open("/tags");
+    act(() => auth.emit({ ...owner, getIdToken: async () => token }));
+    const button = await screen.findByRole("button", { name: "Sign out" });
+    token = "fresh-token";
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/auth/sign-out",
+        expect.objectContaining({
+          method: "POST",
+          headers: { Authorization: "Bearer fresh-token" },
+        }),
+      ),
+    );
+    expect(signOutOfGoogle).not.toHaveBeenCalled();
+    signOutResponse.resolve(new Response(null, { status: 204 }));
+    await screen.findByRole("button", { name: "Sign in with Google" });
+    expect(signOutOfGoogle).toHaveBeenCalledOnce();
+  });
+
+  it("signs out locally and keeps the notice when the server call fails", async () => {
+    vi.mocked(verifySession).mockResolvedValue({ uid: owner.uid });
+    vi.mocked(signOutOfGoogle).mockResolvedValue();
+    fetchMock.mockImplementation(async (url) =>
+      url === "/api/auth/sign-out" ? new Response(null, { status: 503 }) : Response.json([]),
+    );
+    await open("/tags");
+    act(() => auth.emit(owner));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /other sessions may still be signed in/i,
+    );
+    expect(signOutOfGoogle).toHaveBeenCalledOnce();
+    act(() => auth.emit(null));
+    expect(screen.getByRole("alert")).toHaveTextContent(/other sessions may still be signed in/i);
+  });
+
+  it("signs out locally after five seconds even if token acquisition is still pending", async () => {
+    vi.mocked(verifySession).mockResolvedValue({ uid: owner.uid });
+    vi.mocked(signOutOfGoogle).mockResolvedValue();
+    fetchMock.mockResolvedValue(Response.json([]));
+    const token = deferred<string>();
+    await open("/tags");
+    act(() => auth.emit({ ...owner, getIdToken: () => token.promise }));
+    const button = await screen.findByRole("button", { name: "Sign out" });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(button);
+      await act(async () => vi.advanceTimersByTimeAsync(4999));
+      expect(signOutOfGoogle).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(signOutOfGoogle).toHaveBeenCalledOnce();
+      expect(screen.getByRole("alert")).toHaveTextContent(/other sessions may still be signed in/i);
+    } finally {
+      vi.useRealTimers();
+    }
+    await act(async () => token.resolve("late-token"));
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/auth/sign-out", expect.anything());
+  });
+
+  it("keeps the retry message when local sign-out fails after server sign-out", async () => {
+    vi.mocked(verifySession).mockResolvedValue({ uid: owner.uid });
+    vi.mocked(signOutOfGoogle).mockRejectedValue(new Error("Firebase client unavailable"));
+    fetchMock.mockImplementation(async (url) =>
+      url === "/api/auth/sign-out" ? new Response(null, { status: 204 }) : Response.json([]),
+    );
+    await open("/tags");
+    act(() => auth.emit(owner));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not sign out. Please retry.");
+  });
+
+  it("leaves a replacement observation alone when an earlier sign-out finishes", async () => {
+    const signOutResponse = deferred<Response>();
+    vi.mocked(verifySession).mockImplementation(async (user) => ({ uid: user.uid }));
+    fetchMock.mockImplementation(async (url) =>
+      url === "/api/auth/sign-out" ? signOutResponse.promise : Response.json([]),
+    );
+    await open("/tags");
+    act(() => auth.emit(owner));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/auth/sign-out", expect.anything()),
+    );
+    act(() => auth.emit({ ...owner, uid: "replacement" }));
+    signOutResponse.resolve(new Response(null, { status: 204 }));
+    expect(await screen.findByText("Signed in as replacement")).toBeInTheDocument();
+    expect(signOutOfGoogle).not.toHaveBeenCalled();
   });
 
   it("connects a 401 and a service failure to sign-in states", async () => {

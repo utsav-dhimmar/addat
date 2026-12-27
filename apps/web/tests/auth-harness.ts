@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import { observeAuth, signOutOfGoogle } from "@/features/auth/auth-client";
 import { verifySession } from "@/features/auth/session-query";
+import { recordSignOut } from "@/features/auth/sign-out";
 import type { AuthUser } from "@/features/auth/auth.types";
 
 /** The allowlisted identity used by protected-route tests. */
@@ -29,5 +30,6 @@ export function authObserver() {
 /** Sets the default successful verification and sign-out responses. */
 export function allowOwner() {
   vi.mocked(verifySession).mockResolvedValue({ uid: owner.uid });
+  vi.mocked(recordSignOut).mockResolvedValue(undefined);
   vi.mocked(signOutOfGoogle).mockResolvedValue(undefined);
 }

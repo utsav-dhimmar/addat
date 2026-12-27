@@ -1,23 +1,32 @@
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { readSignOutAt } from "../src/auth/owner-session-store";
+import type { ReadSignOutAt } from "../src/auth/owner-session-store";
 import { requireOwner } from "../src/auth/require-owner";
 import { verifyFirebaseToken } from "../src/auth/verify-token";
 import { createAuthSessionRoutes } from "../src/auth/session-routes";
 import type { WorkerEnv } from "../src/worker-env";
+import { memoryFirestore } from "./memory-firestore";
 
 const env = { FIREBASE_PROJECT_ID: "project-1", ALLOWED_FIREBASE_UID: "owner" };
 
-async function fixture() {
+async function fixture(readSession: ReadSignOutAt = async () => undefined) {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const jwk = await exportJWK(publicKey);
   const keys = createLocalJWKSet({ keys: [{ ...jwk, kid: "test-key", alg: "RS256" }] });
   const sign = (
-    options: { uid?: string; project?: string; expired?: boolean; email?: string } = {},
+    options: {
+      uid?: string;
+      project?: string;
+      expired?: boolean;
+      email?: string;
+      authTime?: number;
+    } = {},
   ) => {
     const project = options.project ?? "project-1";
     return new SignJWT({
-      auth_time: Math.floor(Date.now() / 1000),
+      auth_time: options.authTime ?? Math.floor(Date.now() / 1000),
       ...(options.email ? { email: options.email } : {}),
     })
       .setProtectedHeader({ alg: "RS256", kid: "test-key" })
@@ -28,11 +37,9 @@ async function fixture() {
       .setExpirationTime(options.expired ? "-1s" : "1h")
       .sign(privateKey);
   };
+  const verify = (token: string, project: string) => verifyFirebaseToken(token, project, keys);
   const app = new Hono<WorkerEnv>()
-    .use(
-      "/private",
-      requireOwner((token, project) => verifyFirebaseToken(token, project, keys)),
-    )
+    .use("/private", requireOwner(verify, readSession))
     .get("/private", (c) => c.json(c.get("authUser")));
   const request = (token?: string, bindings = env) =>
     app.request(
@@ -40,7 +47,7 @@ async function fixture() {
       token ? { headers: { Authorization: `Bearer ${token}` } } : {},
       bindings,
     );
-  return { sign, request };
+  return { sign, request, verify };
 }
 
 describe("owner authorization", () => {
@@ -72,6 +79,33 @@ describe("owner authorization", () => {
     expect((await request(await sign({ uid: "other" }))).status).toBe(403);
   });
 
+  it("rejects a sign-in at or before the floor and accepts a later sign-in", async () => {
+    const floor = Math.floor(Date.now() / 1000) - 10;
+    const read = vi.fn<ReadSignOutAt>(async () => floor);
+    const { sign, request } = await fixture(read);
+    for (const authTime of [floor - 1, floor]) {
+      expect((await request(await sign({ authTime }))).status).toBe(401);
+    }
+    expect((await request(await sign({ authTime: floor + 1 }))).status).toBe(200);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenCalledWith(env, "owner");
+  });
+
+  it("reads the sign-out record only for a verified owner and fails closed on read errors", async () => {
+    const read = vi.fn<ReadSignOutAt>(async () => {
+      throw new Error("Storage offline");
+    });
+    const { sign, request } = await fixture(read);
+    expect((await request()).status).toBe(401);
+    expect((await request("invalid")).status).toBe(401);
+    expect((await request(await sign({ uid: "other" }))).status).toBe(403);
+    expect(read).not.toHaveBeenCalled();
+    const response = await request(await sign());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "Authentication unavailable" });
+    expect(read).toHaveBeenCalledOnce();
+  });
+
   it("rejects a signed token missing Firebase time claims", async () => {
     const { publicKey, privateKey } = await generateKeyPair("RS256");
     const jwk = await exportJWK(publicKey);
@@ -100,38 +134,87 @@ describe("owner authorization", () => {
   });
 });
 
-describe("GET /api/auth/session", () => {
-  it("returns the verified session and rejects missing or disallowed credentials", async () => {
-    const { publicKey, privateKey } = await generateKeyPair("RS256");
-    const jwk = await exportJWK(publicKey);
-    const keys = createLocalJWKSet({ keys: [{ ...jwk, kid: "session-key", alg: "RS256" }] });
-    const token = (uid: string) =>
-      new SignJWT({ auth_time: Math.floor(Date.now() / 1000), email: `${uid}@example.com` })
-        .setProtectedHeader({ alg: "RS256", kid: "session-key" })
-        .setSubject(uid)
-        .setAudience("project-1")
-        .setIssuer("https://securetoken.google.com/project-1")
-        .setIssuedAt()
-        .setExpirationTime("1h")
-        .sign(privateKey);
-    const routes = createAuthSessionRoutes((value, project) =>
-      verifyFirebaseToken(value, project, keys),
-    );
-    const app = new Hono().route("/api", routes);
-    const allowed = await app.request(
-      "/api/auth/session",
-      { headers: { Authorization: `Bearer ${await token("owner")}` } },
+async function authRoutesFixture() {
+  const { sign, verify } = await fixture();
+  const firestore = memoryFirestore();
+  const read = vi.fn<ReadSignOutAt>((_, uid) => readSignOutAt(firestore.db, uid));
+  const connect = vi.fn(async () => firestore.db);
+  const app = new Hono().route("/api", createAuthSessionRoutes(verify, read, connect));
+  const request = (operation: "session" | "sign-out", token?: string) =>
+    app.request(
+      `/api/auth/${operation}`,
+      {
+        method: operation === "session" ? "GET" : "POST",
+        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+      },
       env,
     );
+  return { request, sign, read, connect, firestore };
+}
+
+describe("GET /api/auth/session", () => {
+  it("returns the verified session and sets no-store on success and errors", async () => {
+    const { request, sign, read } = await authRoutesFixture();
+    const token = await sign({ email: "owner@example.com" });
+    const allowed = await request("session", token);
     expect(allowed.status).toBe(200);
     expect(await allowed.json()).toEqual({ uid: "owner", email: "owner@example.com" });
-    const missing = await app.request("/api/auth/session", {}, env);
-    expect(missing.status).toBe(401);
-    const denied = await app.request(
-      "/api/auth/session",
-      { headers: { Authorization: `Bearer ${await token("other")}` } },
-      env,
-    );
-    expect(denied.status).toBe(403);
+    expect(allowed.headers.get("Cache-Control")).toBe("no-store");
+
+    for (const [credential, status] of [
+      [undefined, 401],
+      [await sign({ uid: "other" }), 403],
+    ] as const) {
+      const response = await request("session", credential);
+      expect(response.status).toBe(status);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+    }
+    read.mockRejectedValueOnce(new Error("Storage offline"));
+    const unavailable = await request("session", token);
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
+describe("POST /api/auth/sign-out", () => {
+  it("records the current second and rejects the same token on the next request", async () => {
+    const { request, sign, firestore } = await authRoutesFixture();
+    const token = await sign();
+    const before = Math.floor(Date.now() / 1000);
+    const response = await request("sign-out", token);
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const saved = await readSignOutAt(firestore.db, "owner");
+    expect(saved).toBeGreaterThanOrEqual(before);
+    expect(saved).toBeLessThanOrEqual(Math.floor(Date.now() / 1000));
+    const session = await request("session", token);
+    expect(session.status).toBe(401);
+    expect(session.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("refuses missing, invalid or non-owner tokens before reading or writing storage", async () => {
+    const { request, sign, connect, firestore } = await authRoutesFixture();
+    for (const [credential, status] of [
+      [undefined, 401],
+      ["invalid", 401],
+      [await sign({ uid: "other" }), 403],
+    ] as const) {
+      const response = await request("sign-out", credential);
+      expect(response.status).toBe(status);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+    }
+    expect(connect).not.toHaveBeenCalled();
+    expect(firestore.requests).toEqual([]);
+  });
+
+  it("returns a non-cacheable 503 when the write cannot be made", async () => {
+    const { request, sign, connect, firestore } = await authRoutesFixture();
+    connect.mockRejectedValueOnce(new Error("Storage offline"));
+    const response = await request("sign-out", await sign());
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ error: "Could not record sign-out" });
+    expect(firestore.data.size).toBe(0);
   });
 });

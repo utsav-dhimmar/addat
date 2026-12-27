@@ -1,13 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { healthResponseSchema } from "@repo/schemas/health-response";
 import { weekInfoResponseSchema } from "@repo/schemas/week-info";
 import app from "../src/index";
+
+function expectSecurityHeaders(response: Response) {
+  expect(response.headers.get("Strict-Transport-Security")).toBe(
+    "max-age=31536000; includeSubDomains",
+  );
+  expect(response.headers.get("X-Frame-Options")).toBe("DENY");
+  expect(response.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
+}
 
 describe("GET /api/health", () => {
   it("returns 200 with a schema-valid JSON body, without credentials", async () => {
     const res = await app.request("/api/health");
 
     expect(res.status).toBe(200);
+    expectSecurityHeaders(res);
     expect(res.headers.get("content-type")).toContain("application/json");
 
     const body: unknown = await res.json();
@@ -63,10 +72,30 @@ describe("unknown /api/* paths", () => {
     const res = await app.request("/api/does-not-exist");
 
     expect(res.status).toBe(404);
+    expectSecurityHeaders(res);
     expect(res.headers.get("content-type")).toContain("application/json");
 
     const text = await res.text();
     expect(text).not.toContain("<html");
     expect(JSON.parse(text)).toHaveProperty("error");
   });
+});
+
+it("sets security headers on unhandled errors", async () => {
+  using generateDocument = vi.spyOn(app, "getOpenAPI31Document").mockImplementationOnce(() => {
+    throw new Error("Test document generation failure");
+  });
+  using logError = vi.spyOn(console, "error").mockImplementation(() => {});
+  const response = await app.request(
+    "/openapi.yaml",
+    {},
+    {
+      APP_ENV: "development",
+      API_DOCS_ENABLED: "true",
+    },
+  );
+  expect(response.status).toBe(500);
+  expectSecurityHeaders(response);
+  expect(generateDocument).toHaveBeenCalledOnce();
+  expect(logError).toHaveBeenCalledOnce();
 });

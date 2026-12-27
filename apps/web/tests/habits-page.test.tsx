@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
+import { readSignOutAt } from "../../api/src/auth/owner-session-store";
 import { createHabitRepository } from "../../api/src/habits/habit-repository";
 import { createHabitRoutes } from "../../api/src/habits/habit-routes";
 import { createTagRepository } from "../../api/src/tags/tag-repository";
@@ -27,6 +28,8 @@ vi.mock("@/features/auth/auth-client", async (original) => ({
   signOutOfGoogle: vi.fn(),
 }));
 
+vi.mock("@/features/auth/sign-out", () => ({ recordSignOut: vi.fn() }));
+
 vi.mock("@/features/auth/session-query", async (original) => ({
   ...(await original<typeof import("@/features/auth/session-query")>()),
   verifySession: vi.fn(),
@@ -50,7 +53,7 @@ let auth: ReturnType<typeof authObserver>;
 const fetchHabits = vi.fn<typeof fetch>();
 let catalog: Mock<typeof fetch>;
 /** The web session's token is a stand-in, so every request is the allowlisted owner. */
-const asOwner = async () => ({ sub: owner.uid });
+const asOwner = async () => ({ sub: owner.uid, auth_time: 0 });
 /** The tag picker in History settings, which belongs to the selected habit. */
 const settingsPicker = () =>
   within(
@@ -93,6 +96,7 @@ async function openHabits() {
 function memoryApi(now: () => Date = () => new Date("2026-12-06T20:00:00Z")) {
   const { db, data } = memoryFirestore();
   const verify = asOwner;
+  const readSession = (_env: unknown, uid: string) => readSignOutAt(db, uid);
   const env = {
     FIREBASE_PROJECT_ID: "demo-addat",
     ALLOWED_FIREBASE_UID: owner.uid,
@@ -102,8 +106,13 @@ function memoryApi(now: () => Date = () => new Date("2026-12-06T20:00:00Z")) {
     verify,
     async (_env, uid) => createHabitRepository(db, uid),
     now,
+    readSession,
   );
-  const tags = createTagRoutes(verify, async (_env, uid) => createTagRepository(db, uid));
+  const tags = createTagRoutes(
+    verify,
+    async (_env, uid) => createTagRepository(db, uid),
+    readSession,
+  );
   const handle = async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^\/api/, "");
     const routes = path.startsWith("/tags") ? tags : habits;

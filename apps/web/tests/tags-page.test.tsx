@@ -12,6 +12,8 @@ vi.mock("@/features/auth/auth-client", async (original) => ({
   signOutOfGoogle: vi.fn(),
 }));
 
+vi.mock("@/features/auth/sign-out", () => ({ recordSignOut: vi.fn() }));
+
 vi.mock("@/features/auth/session-query", async (original) => ({
   ...(await original<typeof import("@/features/auth/session-query")>()),
   verifySession: vi.fn(),

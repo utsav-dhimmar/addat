@@ -1,6 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 import type { TokenVerifier } from "../auth/owner-service";
+import type { ReadSignOutAt } from "../auth/owner-session-store";
 import { requireOwner } from "../auth/require-owner";
 import type { WorkerEnv } from "../worker-env";
 import { connectFirestore } from "../firestore";
@@ -27,6 +28,7 @@ const openRepository: OpenTagRepository = async (env, uid) => {
 export function createTagRoutes(
   verify?: TokenVerifier,
   openCatalog: OpenTagRepository = openRepository,
+  readSignOutAt?: ReadSignOutAt,
 ) {
   const routes = new OpenAPIHono<WorkerEnv>({
     defaultHook: (result, c) => {
@@ -39,7 +41,7 @@ export function createTagRoutes(
       c.header("Cache-Control", "no-store");
       await next();
     },
-    requireOwner(verify),
+    requireOwner(verify, readSignOutAt),
   );
   routes.onError((error, c) => {
     if (error instanceof HTTPException && error.status === 400) {

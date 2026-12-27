@@ -8,7 +8,16 @@ import { healthRoutes } from "./health/health-routes";
 import { tagRoutes } from "./tags/tag-routes";
 import type { WorkerEnv } from "./worker-env";
 
-const app = new OpenAPIHono<WorkerEnv>()
+const app = new OpenAPIHono<WorkerEnv>();
+
+app.use("*", async (c, next) => {
+  await next();
+  c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Content-Security-Policy", "frame-ancestors 'none'");
+});
+
+app
   .route("/api", authSessionRoutes)
   .route("/api", healthRoutes)
   .route("/api", weekInfoRoutes)

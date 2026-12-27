@@ -9,7 +9,7 @@ const tag = { id, name: "Work", color: "#112233" };
 
 async function verify(token: string) {
   if (token === "invalid") throw new Error("Invalid token");
-  return { sub: token };
+  return { sub: token, auth_time: 0 };
 }
 
 function fixture() {
@@ -20,7 +20,10 @@ function fixture() {
     remove: vi.fn(async () => {}),
   };
   const open = vi.fn(async () => repo);
-  const app = new Hono().route("/api", createTagRoutes(verify, open));
+  const app = new Hono().route(
+    "/api",
+    createTagRoutes(verify, open, async () => undefined),
+  );
   return { app, repo, open };
 }
 
@@ -80,7 +83,7 @@ describe("tag API", () => {
   it("fails closed when storage credentials are absent", async () => {
     const app = new Hono().route(
       "/api",
-      createTagRoutes(async () => ({ sub: "owner" })),
+      createTagRoutes(verify, undefined, async () => undefined),
     );
     const response = await app.request(
       "/api/tags",
