@@ -5,16 +5,28 @@ import { Alert, AlertDescription } from "@repo/ui/components/alert";
 import { Button } from "@repo/ui/components/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@repo/ui/components/field";
 import { Input } from "@repo/ui/components/input";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@repo/ui/components/select";
 import { Spinner } from "@repo/ui/components/spinner";
 import { Plus } from "lucide-react";
 import { useId, useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import type { FormEvent } from "react";
 import type { VerifiedSession } from "@/features/auth/auth.types";
 import { booleanState, formatTarget } from "@/features/habits/habit-display";
 import { EntryStamp } from "@/features/habits/habit-stamp";
 import { useHabitMutation } from "@/features/habits/habit-queries";
-import { isTagAssignmentError, TagPicker } from "@/features/tags/tag-assignment";
+import { isTagAssignmentError } from "@/features/tags/tag-assignment";
+import { TagPicker } from "@/features/tags/tag-picker";
 import { useRefreshTags } from "@/features/tags/tag-queries";
+
+const habitTypeLabels = { boolean: "Yes or no", quantity: "Quantity" };
+const habitStatusLabels = { true: "Done", false: "Incomplete" };
 
 /** Shows a recoverable save failure beside the form that caused it. */
 export function HabitSaveError({ error }: { error: Error | null }) {
@@ -113,21 +125,27 @@ export function CreateHabitForm({ session }: { session: VerifiedSession }) {
                   <FieldError id={`${id}-name-error`}>Enter a habit name.</FieldError>
                 ) : null}
               </Field>
-              <div className="grid gap-4 sm:has-[input]:grid-cols-2">
-                <Field>
+              <div className="grid gap-4 sm:has-[input[type=number]]:grid-cols-2">
+                <Field data-disabled={mutation.isPending}>
                   <FieldLabel htmlFor={`${id}-type`}>Type</FieldLabel>
-                  <select
-                    id={`${id}-type`}
-                    className="field-select"
+                  <Select
+                    items={habitTypeLabels}
                     value={type}
                     disabled={mutation.isPending}
-                    onChange={(event) =>
-                      setType(event.currentTarget.value === "quantity" ? "quantity" : "boolean")
-                    }
+                    onValueChange={(next) => {
+                      if (next !== null) setType(next);
+                    }}
                   >
-                    <option value="boolean">Yes or no</option>
-                    <option value="quantity">Quantity</option>
-                  </select>
+                    <SelectTrigger id={`${id}-type`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="boolean">{habitTypeLabels.boolean}</SelectItem>
+                        <SelectItem value="quantity">{habitTypeLabels.quantity}</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </Field>
                 {type === "quantity" ? (
                   <Field data-invalid={targetError}>
@@ -243,14 +261,11 @@ export function HabitValueForm({
     setInvalid(false);
   }
 
-  const inputProps = {
+  const controlProps = {
     "aria-label": label,
     id,
-    value,
     "aria-invalid": invalid,
     "aria-describedby": invalid ? `${id}-error` : undefined,
-    onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-      changeValue(event.currentTarget.value),
   };
 
   return (
@@ -262,26 +277,38 @@ export function HabitValueForm({
     >
       <div className="flex flex-wrap items-center gap-2">
         {habit.type === "boolean" ? (
-          <span className="relative block min-w-44 flex-1 sm:w-48 sm:flex-initial">
-            <select {...inputProps} className="field-select pl-10" disabled={mutation.isPending}>
-              <option value="" disabled>
-                Choose status
-              </option>
-              <option value="true">Done</option>
-              <option value="false">Incomplete</option>
-            </select>
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2"
+          <Field
+            className="min-w-44 flex-1 sm:w-48 sm:flex-initial"
+            data-invalid={invalid}
+            data-disabled={mutation.isPending}
+          >
+            <Select
+              items={habitStatusLabels}
+              value={value || null}
+              disabled={mutation.isPending}
+              onValueChange={(next) => {
+                if (next !== null) changeValue(next);
+              }}
             >
-              <EntryStamp state={booleanState(value)} className="size-5" />
-            </span>
-          </span>
+              <SelectTrigger {...controlProps} className="w-full">
+                <EntryStamp state={booleanState(value)} className="size-5" />
+                <SelectValue placeholder="Choose status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="true">{habitStatusLabels.true}</SelectItem>
+                  <SelectItem value="false">{habitStatusLabels.false}</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
         ) : (
           <>
             <Field className="min-w-28 flex-1 sm:w-36 sm:flex-initial" data-invalid={invalid}>
               <Input
-                {...inputProps}
+                {...controlProps}
+                value={value}
+                onChange={(event) => changeValue(event.currentTarget.value)}
                 type="number"
                 inputMode="decimal"
                 min="0"

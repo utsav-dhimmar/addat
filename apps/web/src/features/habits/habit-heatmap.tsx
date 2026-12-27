@@ -5,6 +5,14 @@ import type { CalendarEntry, DayStatus } from "@repo/domain/habit-calendar";
 import { lastEligibleDate } from "@repo/domain/habit-streaks";
 import type { HabitPeriod } from "@repo/domain/habit-streaks";
 import { Field, FieldLabel } from "@repo/ui/components/field";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@repo/ui/components/select";
 import { cssVars } from "@/layout/motion";
 import { dayDescription, dayLabel, formatHabitDate } from "@/features/habits/habit-display";
 
@@ -58,6 +66,17 @@ function HeatLegend() {
   );
 }
 
+/** The calendar can load while its parent reads the confirmed snapshot. */
+export default function HabitHeatmapPanel({
+  period,
+  entries,
+}: {
+  period: HabitPeriod;
+  entries: readonly CalendarEntry[] | undefined;
+}) {
+  return entries ? <HabitHeatmap period={period} entries={entries} /> : null;
+}
+
 /**
  * The read-only yearly calendar of one habit. Weeks run across as columns from
  * Monday and every date is a cell that keyboard, pointer, touch and assistive
@@ -65,7 +84,7 @@ function HeatLegend() {
  * follows the latest eligible one across January 1 until an earlier year is
  * chosen. It only reads the entries it is given and never fetches.
  */
-export function HabitHeatmap({
+function HabitHeatmap({
   period,
   entries,
 }: {
@@ -118,22 +137,27 @@ export function HabitHeatmap({
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <Field className="w-28">
           <FieldLabel htmlFor={`${id}-year`}>Year</FieldLabel>
-          <select
-            id={`${id}-year`}
-            className="field-select"
+          <Select
             value={year}
-            onChange={(event) => {
-              const next = Number(event.currentTarget.value);
+            onValueChange={(next) => {
+              if (next === null) return;
               // Choosing the latest year returns to following it across January 1.
               setPinnedYear(next === latestYear ? undefined : next);
             }}
           >
-            {years.toReversed().map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id={`${id}-year`} className="w-full">
+              <SelectValue>{year}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {years.toReversed().map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {item}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         </Field>
         <HeatLegend />
       </div>

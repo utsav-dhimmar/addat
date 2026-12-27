@@ -11,7 +11,15 @@ import type { SavedHabitEntry } from "@repo/schemas/habit";
 import { nextCalendarDate } from "@repo/domain/habit-tracking";
 import { AuthAccessError, verifySession } from "@/features/auth/session-query";
 import { allowOwner, authObserver, owner } from "./auth-harness";
-import { createTestRouter, renderWithQuery, stubFeatureFetch, testQueryClient } from "./test-utils";
+import {
+  chooseOption,
+  createTestRouter,
+  renderWithQuery,
+  searchHabit,
+  searchOption,
+  stubFeatureFetch,
+  testQueryClient,
+} from "./test-utils";
 
 vi.mock("@/features/auth/auth-client", async (original) => ({
   ...(await original<typeof import("@/features/auth/auth-client")>()),
@@ -178,12 +186,12 @@ describe("Habits view", () => {
     const read = within(await screen.findByRole("region", { name: "Read" }));
     await waitFor(() => expect(name).toHaveValue(""));
     fireEvent.change(name, { target: { value: "Walk 5,000 steps" } });
-    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "quantity" } });
+    await chooseOption(screen.getByLabelText("Type"), "Quantity");
     fireEvent.change(screen.getByLabelText("Daily target"), { target: { value: "5000" } });
     fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
     const walkRow = within(await screen.findByRole("region", { name: "Walk 5,000 steps" }));
 
-    fireEvent.change(read.getByLabelText("Status for Read"), { target: { value: "true" } });
+    await chooseOption(read.getByLabelText("Status for Read"), "Done");
     fireEvent.click(read.getByRole("button", { name: "Save" }));
     await read.findByText("Complete");
     fireEvent.change(walkRow.getByLabelText("Value for Walk 5,000 steps"), {
@@ -207,7 +215,7 @@ describe("Habits view", () => {
     act(() => auth.emit(owner));
     const readAfterReload = within(await screen.findByRole("region", { name: "Read" }));
     const walkAfterReload = within(await screen.findByRole("region", { name: "Walk 5,000 steps" }));
-    expect(readAfterReload.getByLabelText("Status for Read")).toHaveValue("true");
+    expect(readAfterReload.getByLabelText("Status for Read")).toHaveTextContent(/^Done$/);
     expect(walkAfterReload.getByLabelText("Value for Walk 5,000 steps")).toHaveValue(5000);
     expect(readAfterReload.getByText("Complete")).toBeInTheDocument();
     expect(walkAfterReload.getByText("Complete")).toBeInTheDocument();
@@ -227,7 +235,9 @@ describe("Habits view", () => {
     const archive = history.getByRole("button", { name: "Archive habit" });
     await waitFor(() => expect(archive).toBeEnabled());
     fireEvent.click(archive);
-    await history.findByRole("option", { name: "Walk (archived)" });
+    await waitFor(() =>
+      expect(history.getByLabelText("Habit")).toHaveTextContent("Walk (archived)"),
+    );
     expect(screen.queryByRole("region", { name: "Walk" })).not.toBeInTheDocument();
     fireEvent.change(history.getByLabelText("From"), { target: { value: prior } });
     fireEvent.click(history.getByRole("button", { name: "Load history" }));
@@ -247,7 +257,7 @@ describe("Habits view", () => {
     await openHabits();
     act(() => auth.emit(owner));
     const reopened = within(await screen.findByRole("region", { name: "Habit history" }));
-    expect(reopened.getByRole("option", { name: "Walk (archived)" })).toBeInTheDocument();
+    expect(reopened.getByLabelText("Habit")).toHaveTextContent("Walk (archived)");
     fireEvent.change(reopened.getByLabelText("From"), { target: { value: prior } });
     fireEvent.click(reopened.getByRole("button", { name: "Load history" }));
     expect(await reopened.findByText("No entries in this range.")).toBeInTheDocument();
@@ -281,7 +291,7 @@ describe("Habits view", () => {
     fireEvent.click(history.getByRole("button", { name: "Load history" }));
     const walkValue = await history.findByLabelText("Value for Walk");
     fireEvent.change(walkValue, { target: { value: "21" } });
-    fireEvent.change(history.getByLabelText("Habit"), { target: { value: secondId } });
+    await searchHabit(history.getByLabelText("Habit"), "Run");
     fireEvent.click(history.getByRole("button", { name: "Load history" }));
     expect(await history.findByLabelText("Value for Run")).toHaveValue(null);
     await act(async () =>
@@ -589,7 +599,9 @@ describe("Streaks and heatmap after writes", () => {
 
     // Archiving an unfinished today closes the day at once; the seven days stay the longest run.
     fireEvent.click(historyRegion().getByRole("button", { name: "Archive habit" }));
-    await historyRegion().findByRole("option", { name: "Walk (archived)" });
+    await waitFor(() =>
+      expect(historyRegion().getByLabelText("Habit")).toHaveTextContent("Walk (archived)"),
+    );
     await waitFor(() => {
       expect(figure("Final streak").getByText("0")).toBeInTheDocument();
       expect(cell("2026-12-08")).toHaveAccessibleName(
@@ -630,7 +642,7 @@ describe("Streaks and heatmap after writes", () => {
     expect(figure("Current streak").getByText("0")).toBeInTheDocument();
     expect(figure("Longest streak").getByText("1")).toBeInTheDocument();
 
-    fireEvent.change(historyRegion().getByLabelText("Habit"), { target: { value: habit.id } });
+    await searchHabit(historyRegion().getByLabelText("Habit"), habit.name);
     await loadWalkHistory(first);
     await openProgress();
     // A recorded zero is named as recorded, in the calendar and in the editor alike.
@@ -692,13 +704,13 @@ describe("Habit tags", () => {
     act(() => auth.emit(owner));
     const form = within(await screen.findByRole("region", { name: "New habit" }));
     fireEvent.change(form.getByLabelText("Name"), { target: { value: "Read" } });
-    fireEvent.change(form.getByLabelText("Add a tag"), { target: { value: focus.id } });
+    await searchOption(form.getByLabelText("Add a tag"), focus.name);
     fireEvent.click(form.getByRole("button", { name: "Add habit" }));
     const row = within(await screen.findByRole("region", { name: "Read" }));
     expect(await row.findByRole("list", { name: "Tags" })).toHaveTextContent("focus");
 
     // One completed day, so any later effect on streaks or the heatmap would be visible.
-    fireEvent.change(row.getByLabelText("Status for Read"), { target: { value: "true" } });
+    await chooseOption(row.getByLabelText("Status for Read"), "Done");
     fireEvent.click(row.getByRole("button", { name: "Save" }));
     await row.findByText("Complete");
     await openProgress();
@@ -710,7 +722,7 @@ describe("Habit tags", () => {
     const picker = settingsPicker();
     await picker.findByRole("button", { name: "Remove focus" });
     fireEvent.click(picker.getByRole("button", { name: "Remove focus" }));
-    fireEvent.change(picker.getByLabelText("Add a tag"), { target: { value: study.id } });
+    await searchOption(picker.getByLabelText("Add a tag"), study.name);
     fireEvent.click(historyRegion().getByRole("button", { name: "Save tags" }));
     await waitFor(() => expect(row.getByRole("list", { name: "Tags" })).toHaveTextContent("study"));
     expect(patches()).toEqual([{ action: "setTags", tagIds: [study.id], tagRevision: 0 }]);
@@ -724,11 +736,13 @@ describe("Habit tags", () => {
 
     // Archiving keeps the tags editable and the archive date in force.
     fireEvent.click(historyRegion().getByRole("button", { name: "Archive habit" }));
-    await historyRegion().findByRole("option", { name: "Read (archived)" });
+    await waitFor(() =>
+      expect(historyRegion().getByLabelText("Habit")).toHaveTextContent("Read (archived)"),
+    );
     expect(screen.queryByRole("region", { name: "Read" })).not.toBeInTheDocument();
     const archived = settingsPicker();
     await archived.findByRole("button", { name: "Remove study" });
-    fireEvent.change(archived.getByLabelText("Add a tag"), { target: { value: focus.id } });
+    await searchOption(archived.getByLabelText("Add a tag"), focus.name);
     fireEvent.click(historyRegion().getByRole("button", { name: "Save tags" }));
     await waitFor(() =>
       expect(historyRegion().queryByRole("button", { name: "Save tags" })).toBeNull(),
@@ -750,7 +764,9 @@ describe("Habit tags", () => {
     await openHabits();
     act(() => auth.emit(owner));
     const reopened = within(await screen.findByRole("region", { name: "Habit history" }));
-    await reopened.findByRole("option", { name: "Read (archived)" });
+    await waitFor(() =>
+      expect(reopened.getByLabelText("Habit")).toHaveTextContent("Read (archived)"),
+    );
     const afterReload = within(reopened.getByRole("group", { name: "Tags" }));
     expect(
       afterReload.getAllByRole("button", { name: /^Remove (study|focus)$/ }).length,
@@ -780,7 +796,7 @@ describe("Habit tags", () => {
       ),
     );
     catalog.mockResolvedValueOnce(Response.json([learning, health]));
-    fireEvent.change(picker.getByLabelText("Add a tag"), { target: { value: learning.id } });
+    await searchOption(picker.getByLabelText("Add a tag"), learning.name);
     fireEvent.click(historyRegion().getByRole("button", { name: "Save tags" }));
     const alert = await historyRegion().findByRole("alert");
     expect(alert).toHaveTextContent("no longer in your catalog");
@@ -851,7 +867,7 @@ describe("Habit tags", () => {
     // Nothing is pending until the owner changes the selection.
     expect(picker.queryByRole("button", { name: "Save tags" })).toBeNull();
     fireEvent.click(picker.getByRole("button", { name: "Remove work" }));
-    fireEvent.change(picker.getByLabelText("Add a tag"), { target: { value: learning.id } });
+    await searchOption(picker.getByLabelText("Add a tag"), learning.name);
     fireEvent.click(historyRegion().getByRole("button", { name: "Cancel" }));
     await picker.findByRole("button", { name: "Remove work" });
     expect(picker.queryByRole("button", { name: "Remove learning" })).toBeNull();

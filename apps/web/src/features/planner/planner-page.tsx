@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { lazy, useState, useRef } from "react";
 import { useBlocker } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Plus, Pencil } from "lucide-react";
 import { Button } from "@repo/ui/components/button";
@@ -6,11 +6,15 @@ import { weekDates, weekMonday } from "@repo/domain/iso-week";
 import { dateSchema, firstPlannerDate, lastPlannerDate } from "@repo/schemas/planner";
 import type { PlannerWrite } from "@repo/schemas/planner";
 import { PlannerHeading, discard } from "@/features/planner/planner-heading";
-import { YearPanel } from "@/features/planner/year-panel";
+import type { Draft } from "@/features/planner/milestone-editor";
+import { useMilestoneSave, useYear } from "@/features/planner/milestone-queries";
 import { useVerifiedSession } from "@/features/auth/access-gate";
 import { useWeek, usePlannerSave } from "@/features/planner/planner-queries";
 import { PlannerDays, newTask, Templates } from "@/features/planner/planner-days";
 import { PlannerEditor } from "@/features/planner/planner-editor";
+import { DeferredPanel } from "@/shared/deferred-panel";
+
+const YearPanel = lazy(() => import("@/features/planner/year-panel"));
 
 const range = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
@@ -24,16 +28,19 @@ export function PlannerPage() {
   const [view, setView] = useState<"Week" | "Year">("Week");
   const [monday, setMonday] = useState<string>();
   const [year, setYear] = useState<string>();
+  const [switched, setSwitched] = useState(false);
   return view === "Week" ? (
     <WeekPanel
       initial={monday}
+      focusView={switched}
       change={(selection) => {
         setMonday(selection);
+        setSwitched(true);
         setView("Year");
       }}
     />
   ) : (
-    <YearPanel
+    <YearController
       initial={year}
       change={(selection) => {
         setYear(selection);
@@ -43,11 +50,48 @@ export function PlannerPage() {
   );
 }
 
-function WeekPanel({
+/** Starts the active Year read independently of the presentation download. */
+function YearController({
   initial,
   change,
 }: {
   initial: string | undefined;
+  change: (selection: string | undefined) => void;
+}) {
+  const session = useVerifiedSession();
+  const query = useYear(session, initial);
+  const mutation = useMilestoneSave(session, query.selected ?? "");
+  const [draft, setDraft] = useState<Draft>();
+  useBlocker({
+    shouldBlockFn: () => !session.signal.aborted && !discard(),
+    disabled: !draft,
+    enableBeforeUnload: !!draft,
+  });
+  return (
+    <section className="grid min-w-0 grid-cols-1 gap-6 md:grid-cols-[1fr_auto]">
+      <PlannerHeading
+        view="Year"
+        label={query.selected ?? "Yearly"}
+        busy={mutation.isPending}
+        focusView
+        change={() => {
+          if (!draft || discard()) change(query.selected);
+        }}
+      />
+      <DeferredPanel pending="Loading Year view…" failed="Could not load the Year view.">
+        <YearPanel query={query} mutation={mutation} draft={draft} setDraft={setDraft} />
+      </DeferredPanel>
+    </section>
+  );
+}
+
+function WeekPanel({
+  initial,
+  focusView,
+  change,
+}: {
+  initial: string | undefined;
+  focusView: boolean;
   change: (selection: string | undefined) => void;
 }) {
   const session = useVerifiedSession();
@@ -88,6 +132,7 @@ function WeekPanel({
           view="Week"
           label={plan?.label ?? "Weekly"}
           busy={mutation.isPending}
+          focusView={focusView}
           change={() => {
             if (!draft || discard()) change(selected);
           }}

@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
+import type { ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { createHabitRepository } from "../../api/src/habits/habit-repository";
@@ -11,7 +12,24 @@ import { memoryFirestore } from "../../api/tests/memory-firestore";
 import { tagListSchema } from "@repo/schemas/tag";
 import { AuthAccessError, verifySession } from "@/features/auth/session-query";
 import { allowOwner, authObserver, owner } from "./auth-harness";
-import { createTestRouter, renderWithQuery, testQueryClient } from "./test-utils";
+import {
+  createTestRouter,
+  deferred,
+  renderWithQuery,
+  searchOption,
+  testQueryClient,
+} from "./test-utils";
+
+const renderPickerFields = vi.hoisted(() => vi.fn());
+vi.mock("@/features/tags/tag-picker-fields", async (original) => {
+  const { default: Fields } = await original<typeof import("@/features/tags/tag-picker-fields")>();
+  return {
+    default: function PickerFields(props: ComponentProps<typeof Fields>) {
+      renderPickerFields();
+      return <Fields {...props} />;
+    },
+  };
+});
 
 vi.mock("@/features/auth/auth-client", () => ({
   observeAuth: vi.fn(),
@@ -124,6 +142,68 @@ afterEach(() => {
 });
 
 it(
+  "shares a cold Week catalog read between saved labels and the editor",
+  async () => {
+    const { handle, work } = await seeded();
+    const catalog = deferred<void>();
+    const api = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input) === "/api/tags") await catalog.promise;
+      return handle(input, init);
+    });
+    await open(api, "/planner");
+    const edit = await findButton("Edit Read");
+    await eventually(() =>
+      expect(api.mock.calls.filter(([url]) => url === "/api/tags")).toHaveLength(1),
+    );
+    expect(renderPickerFields).not.toHaveBeenCalled();
+    expect(screen.queryByRole("combobox", { name: "Add a tag" })).toBeNull();
+    fireEvent.click(edit);
+    await findText("Loading tags…");
+    await act(async () => catalog.resolve());
+    expect(await findButton(`Remove ${work.name}`)).toBeVisible();
+    expect(labels()).toHaveTextContent(work.name);
+    expect(api.mock.calls.filter(([url]) => url === "/api/tags")).toHaveLength(1);
+  },
+  testTime,
+);
+
+it(
+  "keeps the Week task draft and existing tags when the picker code is unavailable",
+  async () => {
+    const { handle, work } = await seeded();
+    const download = deferred<void>();
+    renderPickerFields.mockImplementation(() => {
+      throw download.promise;
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await open(handle, "/planner");
+    fireEvent.click(await findButton("Edit Read"));
+    expect(await findText("Loading tag picker…")).toHaveAttribute("role", "status");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Cancel this draft" } });
+    renderPickerFields.mockImplementation(() => {
+      throw new Error("Picker download failed");
+    });
+    await act(async () => download.resolve());
+    expect(await findText("Could not load the tag picker.")).toHaveAttribute("role", "alert");
+    expect(screen.getByLabelText("Title")).toHaveValue("Cancel this draft");
+    fireEvent.click(await findButton("Cancel"));
+    fireEvent.click(await findButton("Edit Read"));
+    await findText("Could not load the tag picker.");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Read another book" } });
+    fireEvent.click(await findButton("Save"));
+    await findButton("Edit Read another book");
+    expect(labels()).toHaveTextContent(work.name);
+    const update = handle.mock.calls.find(
+      ([url, init]) =>
+        url === `/api/planner/tasks/${taskId}` && String(init?.body).includes("Read another book"),
+    );
+    expect(update?.[1]?.body).not.toContain("tagIds");
+    expect(update).toBeDefined();
+  },
+  testTime,
+);
+
+it(
   "follows one tag across Habits, Week and Year as it is renamed, recolored and deleted",
   async () => {
     const { handle } = await seeded();
@@ -193,10 +273,10 @@ it(
     await findButton("Edit Job");
     await go("/planner");
     fireEvent.click(await findButton("Edit Read"));
-    const option = await screen.findByRole<HTMLOptionElement>("option", { name: "Job" }, slow);
+    const picker = await screen.findByLabelText("Add a tag", {}, slow);
     expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(4);
     expect(labels()).not.toHaveTextContent("Job");
-    fireEvent.change(screen.getByLabelText("Add a tag"), { target: { value: option.value } });
+    await searchOption(picker, "Job");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await eventually(() => expect(labels()).toHaveTextContent("Job"));
     expect(within(labels()).getAllByRole("listitem")).toHaveLength(5);

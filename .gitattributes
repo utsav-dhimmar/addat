@@ -1,0 +1,5 @@
+# Keep TypeScript source and test line endings consistent with oxfmt.
+**/src/**/*.ts text eol=lf
+**/src/**/*.tsx text eol=lf
+**/tests/**/*.ts text eol=lf
+**/tests/**/*.tsx text eol=lf

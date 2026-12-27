@@ -12,7 +12,8 @@ import { formatHabitDate, formatTarget } from "@/features/habits/habit-display";
 import { HabitRequestError } from "@/features/habits/habit-client";
 import { HabitSaveError } from "@/features/habits/habit-forms";
 import { useHabitMutation } from "@/features/habits/habit-queries";
-import { isTagAssignmentError, TagLabels, TagPicker } from "@/features/tags/tag-assignment";
+import { isTagAssignmentError, TagLabels } from "@/features/tags/tag-assignment";
+import { TagPicker } from "@/features/tags/tag-picker";
 import { useRefreshTags } from "@/features/tags/tag-queries";
 
 /** Target changes, archiving and tags for one habit; drafts stay local to this form. */

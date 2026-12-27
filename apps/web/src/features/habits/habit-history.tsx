@@ -1,5 +1,14 @@
 import type { HistoryRange, HabitSummary } from "@repo/schemas/habit";
 import { Field, FieldLabel } from "@repo/ui/components/field";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+} from "@repo/ui/components/combobox";
 import { Separator } from "@repo/ui/components/separator";
 import { useId, useState } from "react";
 import type { VerifiedSession } from "@/features/auth/auth.types";
@@ -7,6 +16,10 @@ import { HistoryEntries } from "@/features/habits/habit-entry-editor";
 import { HabitProgress } from "@/features/habits/habit-progress";
 import { HistoryRangeSelection } from "@/features/habits/habit-range";
 import { HabitSettings } from "@/features/habits/habit-settings";
+
+function habitLabel(habit: HabitSummary) {
+  return habit.archivedDate ? `${habit.name} (archived)` : habit.name;
+}
 
 /** Owns the selected habit and range; each child owns its own form state. */
 function HabitHistoryDetail({
@@ -64,19 +77,35 @@ export function HabitHistory({
       <div className="grid min-w-0 items-start gap-x-3 gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <Field className="min-w-0">
           <FieldLabel htmlFor={id}>Habit</FieldLabel>
-          <select
-            id={id}
-            className="field-select"
-            value={habit.id}
-            onChange={(event) => setHabitId(event.currentTarget.value)}
+          <Combobox
+            items={habits}
+            value={habit}
+            itemToStringLabel={habitLabel}
+            itemToStringValue={(item) => item.id}
+            autoHighlight
+            onValueChange={(next) => {
+              if (next) setHabitId(next.id);
+            }}
           >
-            {habits.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-                {item.archivedDate ? " (archived)" : ""}
-              </option>
-            ))}
-          </select>
+            <ComboboxTrigger id={id}>{habitLabel(habit)}</ComboboxTrigger>
+            <ComboboxContent>
+              <div className="shrink-0 p-1">
+                <ComboboxInput
+                  aria-label="Search habits"
+                  placeholder="Search habits"
+                  showTrigger={false}
+                />
+              </div>
+              <ComboboxEmpty>No matching habits.</ComboboxEmpty>
+              <ComboboxList>
+                {(item: HabitSummary) => (
+                  <ComboboxItem key={item.id} value={item}>
+                    {habitLabel(item)}
+                  </ComboboxItem>
+                )}
+              </ComboboxList>
+            </ComboboxContent>
+          </Combobox>
         </Field>
         <HabitHistoryDetail key={habit.id} habit={habit} today={today} session={session} />
       </div>

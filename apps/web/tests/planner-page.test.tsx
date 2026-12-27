@@ -12,9 +12,29 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { RouterProvider } from "@tanstack/react-router";
+import type { ComponentProps } from "react";
 import { weekDates } from "@repo/domain/iso-week";
 import { allowOwner, authObserver, owner } from "./auth-harness";
-import { createTestRouter, renderWithQuery, stubFeatureFetch, testQueryClient } from "./test-utils";
+import {
+  createTestRouter,
+  deferred,
+  renderWithQuery,
+  searchOption,
+  stubFeatureFetch,
+  testQueryClient,
+} from "./test-utils";
+
+const renderYear = vi.hoisted(() => vi.fn());
+vi.mock("@/features/planner/year-panel", async (original) => {
+  const { default: Panel } = await original<typeof import("@/features/planner/year-panel")>();
+  return {
+    default: function YearPresentation(props: ComponentProps<typeof Panel>) {
+      renderYear();
+      return <Panel {...props} />;
+    },
+  };
+});
+
 vi.mock("@/features/auth/auth-client", () => ({
   observeAuth: vi.fn(),
   signOutOfGoogle: vi.fn(),
@@ -303,8 +323,7 @@ function rowOf(title: string) {
 }
 /** Waits for the catalog and chooses a tag in the open editor. */
 async function choose(selected: Tag) {
-  await screen.findByRole("option", { name: selected.name });
-  fireEvent.change(screen.getByLabelText("Add a tag"), { target: { value: selected.id } });
+  await searchOption(await screen.findByLabelText("Add a tag"), selected.name);
 }
 const rejected = {
   error: "A selected tag is no longer in your catalog. Refresh your tags and review the selection.",
@@ -637,6 +656,78 @@ it("remembers each planner selection and queries only the active view", async ()
   expect(fresh.api).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Week" })).toHaveAttribute("aria-pressed", "true");
 });
+
+it("reads Year while its presentation is pending and keeps Week accessible", async () => {
+  const { api } = await open();
+  const next = {
+    ...empty,
+    monday: "2027-01-04",
+    label: "2027-W01",
+    dates: weekDates("2027-01-04"),
+  };
+  api.mockResolvedValueOnce(Response.json(next));
+  click("Next week");
+  await screen.findByText("2027-W01");
+  expect(renderYear).not.toHaveBeenCalled();
+  const download = deferred<void>();
+  const read = deferred<Response>();
+  renderYear.mockImplementation(() => {
+    throw download.promise;
+  });
+  api.mockImplementationOnce(() => read.promise);
+  click("Year");
+  expect(await screen.findByText("Loading Year view…")).toHaveAttribute("role", "status");
+  expect(screen.getByRole("button", { name: "Year" })).toHaveFocus();
+  await waitFor(() => expect(api.mock.lastCall?.[0]).toBe("/api/planner/milestones"));
+  const signal = api.mock.lastCall?.[1]?.signal;
+  click("Week");
+  await screen.findByText("2027-W01");
+  expect(screen.getByRole("button", { name: "Week" })).toHaveFocus();
+  expect(signal?.aborted).toBe(true);
+
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  renderYear.mockImplementation(() => {
+    throw new Error("Year download failed");
+  });
+  await act(async () => {
+    download.resolve();
+    read.resolve(
+      Response.json({ year: "2028", today: "2028-03-01", timeZone: "UTC", milestones: [goal] }),
+    );
+  });
+  click("Year");
+  expect(await screen.findByText("Could not load the Year view.")).toHaveAttribute("role", "alert");
+  click("Week");
+  expect(await screen.findByText("2027-W01")).toBeVisible();
+});
+
+it("ignores a cold Year load that completes after the session ends", async () => {
+  const { api, auth, client } = await open();
+  const download = deferred<void>();
+  const read = deferred<Response>();
+  renderYear.mockImplementation(() => {
+    throw download.promise;
+  });
+  api.mockImplementationOnce(() => read.promise);
+  click("Year");
+  await screen.findByText("Loading Year view…");
+  await waitFor(() => expect(api.mock.lastCall?.[0]).toBe("/api/planner/milestones"));
+  const signal = api.mock.lastCall?.[1]?.signal;
+  act(() => auth.emit(null));
+  await screen.findByRole("heading", { name: "Sign in" });
+  renderYear.mockReset();
+  await act(async () => {
+    download.resolve();
+    read.resolve(
+      Response.json({ year: "2028", today: "2028-03-01", timeZone: "UTC", milestones: [goal] }),
+    );
+  });
+  expect(signal?.aborted).toBe(true);
+  expect(screen.queryByText("Race")).toBeNull();
+  expect(screen.queryByText("Loading Year view…")).toBeNull();
+  expect(client.getQueriesData({ queryKey: ["planner-session", "owner"] })).toHaveLength(0);
+});
+
 it.each([
   ["0100", "Previous year"],
   ["9999", "Next year"],

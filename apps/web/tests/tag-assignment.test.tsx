@@ -6,11 +6,12 @@ import { useState } from "react";
 import { Button } from "@repo/ui/components/button";
 import type { Tag } from "@repo/schemas/tag";
 import type { VerifiedSession } from "@/features/auth/auth.types";
-import { isTagAssignmentError, TagLabels, TagPicker } from "@/features/tags/tag-assignment";
+import { isTagAssignmentError, TagLabels } from "@/features/tags/tag-assignment";
+import { TagPicker } from "@/features/tags/tag-picker";
 import { TagRequestError } from "@/features/tags/tag-client";
 import { tagKeys } from "@/features/tags/tag-queries";
 import { RequestError } from "@/shared/http/request.types";
-import { createTestRouter, testQueryClient } from "./test-utils";
+import { createTestRouter, searchOption, testQueryClient } from "./test-utils";
 
 const tag = (n: number, name = `tag ${n}`): Tag => ({
   id: `550e8400-e29b-41d4-a716-44665544000${n}`,
@@ -85,7 +86,7 @@ async function mount(initial: string[], replies: Response[] = [Response.json(cat
       </RouterContextProvider>
     </QueryClientProvider>,
   );
-  const picker = within(await screen.findByRole("group", { name: "Tags" }));
+  const picker = within(await screen.findByRole("group", { name: "Tags" }, { timeout: 3000 }));
   return { api, client, picker };
 }
 
@@ -96,21 +97,30 @@ afterEach(() => {
 });
 
 describe("tag picker", () => {
-  it("selects by keyboard, explains the limit and frees a slot when a tag is removed", async () => {
+  it("filters tags for keyboard selection, explains the limit and frees a slot on removal", async () => {
     const { picker } = await mount([]);
     const choose = await picker.findByLabelText("Add a tag");
     choose.focus();
-    expect(choose).toHaveFocus();
-    for (const choice of catalog.slice(0, 5)) {
-      fireEvent.change(choose, { target: { value: choice.id } });
-      // The picker returns to its placeholder, so the next choice starts clean.
-      expect(choose).toHaveValue("");
+    fireEvent.input(choose, { target: { value: "no result" }, inputType: "insertText" });
+    expect(await screen.findByText("No matching tags.")).toBeVisible();
+    expect(fireEvent.keyDown(choose, { key: "Enter" })).toBe(false);
+    expect(saved()).toHaveTextContent("not saved");
+    fireEvent.input(choose, { target: { value: "ORk" }, inputType: "insertText" });
+    const first = await screen.findByRole("option", { name: "work" });
+    expect(screen.getAllByRole("option")).toEqual([first]);
+    await waitFor(() => expect(choose).toHaveAttribute("aria-activedescendant", first.id));
+    fireEvent.keyDown(choose, { key: "Enter" });
+    await waitFor(() => expect(choose).toHaveValue(""));
+    expect(choose).toHaveAttribute("placeholder", "Search tags");
+    for (const choice of catalog.slice(1, 5)) {
+      await searchOption(choose, choice.name);
     }
     const removes = picker.getAllByRole("button", { name: /^Remove / });
     expect(removes.map((button) => button.getAttribute("aria-label"))).toEqual(
       catalog.slice(0, 5).map((item) => "Remove " + item.name),
     );
     expect(choose).toBeDisabled();
+    expect(choose).toHaveAttribute("placeholder", "Tag limit reached");
     expect(picker.getByRole("status")).toHaveTextContent(
       "You can choose up to 5 tags. Remove one to add another.",
     );
@@ -126,7 +136,7 @@ describe("tag picker", () => {
     fireEvent.click(second);
     expect(third).toHaveFocus();
     expect(choose).toBeEnabled();
-    fireEvent.change(choose, { target: { value: tag(5).id } });
+    await searchOption(choose, "focus");
     expect(picker.getAllByRole("button", { name: /^Remove / })).toHaveLength(5);
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

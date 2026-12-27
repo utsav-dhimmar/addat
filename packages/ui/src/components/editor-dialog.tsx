@@ -1,6 +1,15 @@
-import { useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import {
+  createContext,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 import { X } from "lucide-react";
 import { Button } from "@repo/ui/components/button";
+
+export const EditorDialogContext = createContext<RefObject<HTMLDialogElement | null> | null>(null);
 
 /** Older WebViews can still use the original form in the page flow. */
 export function supportsModalDialog() {
@@ -33,7 +42,11 @@ export function EditorDialog({
     const element = ref.current;
     if (!element) return;
     element.showModal();
-    element.querySelector<HTMLElement>("input:enabled, textarea:enabled, select:enabled")?.focus();
+    element
+      .querySelector<HTMLElement>(
+        "input:enabled:not([type='hidden'], [aria-hidden='true']), textarea:enabled, [data-slot='select-trigger']:enabled",
+      )
+      ?.focus();
     return () => element.close();
   }, []);
   if (!supportsModalDialog()) {
@@ -82,7 +95,7 @@ export function EditorDialog({
           <X aria-hidden="true" />
         </Button>
       </div>
-      {children}
+      <EditorDialogContext value={ref}>{children}</EditorDialogContext>
     </dialog>
   );
 }

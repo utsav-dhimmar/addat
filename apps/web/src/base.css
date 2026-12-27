@@ -79,7 +79,6 @@
 @media (pointer: coarse), (width < 40rem) {
   [data-slot="button"],
   [data-slot="input"],
-  .field-select,
   button,
   input[type="date"] {
     min-height: 3rem;
@@ -89,7 +88,7 @@
     min-width: 3rem;
   }
   input:not([type="checkbox"]),
-  select,
+  [data-slot="select-trigger"],
   textarea {
     font-size: 1rem;
   }
