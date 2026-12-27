@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import type { JWTVerifyGetKey, JWTPayload } from "jose";
+import type { JWTVerifyGetKey } from "jose";
 
 const firebaseKeys = createRemoteJWKSet(
   new URL(
@@ -11,7 +11,7 @@ export async function verifyFirebaseToken(
   token: string,
   projectId: string,
   keys: JWTVerifyGetKey = firebaseKeys,
-): Promise<JWTPayload> {
+) {
   const { payload } = await jwtVerify(token, keys, {
     audience: projectId,
     issuer: `https://securetoken.google.com/${projectId}`,
@@ -25,9 +25,11 @@ export async function verifyFirebaseToken(
     typeof payload.iat !== "number" ||
     payload.iat > now ||
     typeof payload.auth_time !== "number" ||
+    !Number.isSafeInteger(payload.auth_time) ||
+    payload.auth_time < 0 ||
     payload.auth_time > now
   ) {
     throw new Error("Invalid Firebase token claims");
   }
-  return payload;
+  return { ...payload, sub: payload.sub, auth_time: payload.auth_time };
 }

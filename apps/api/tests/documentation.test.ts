@@ -86,9 +86,20 @@ describe("API documentation", () => {
     const response = await app.request("/docs", {}, enabled);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
+    expect(response.headers.get("Strict-Transport-Security")).toBe(
+      "max-age=31536000; includeSubDomains",
+    );
+    expect(response.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(response.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
     const html = await response.text();
     expect(html).toContain("Scalar.createApiReference");
     expect(html).toContain('"/openapi.yaml"');
+    const scalarScripts = [
+      ...html.matchAll(/<script\b[^>]*\bsrc="([^"]*@scalar\/api-reference[^"]*)"/g),
+    ];
+    expect(scalarScripts.map((script) => script[1])).toEqual([
+      "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.89.0",
+    ]);
   });
 
   it("serves the canonical API contract", async () => {
@@ -208,6 +219,21 @@ describe("API documentation", () => {
               security: [{ firebaseBearer: [] }],
               responses: {
                 "200": jsonResponse({ $ref: "#/components/schemas/AuthSession" }),
+                "401": jsonResponse(errorSchema),
+                "403": jsonResponse(errorSchema),
+                "503": jsonResponse(errorSchema),
+              },
+            }),
+          },
+          "/api/auth/sign-out": {
+            post: expect.objectContaining({
+              operationId: "signOut",
+              security: [{ firebaseBearer: [] }],
+              responses: {
+                "204": {
+                  description: "Sign-out recorded",
+                  headers: { "Cache-Control": { schema: { type: "string", enum: ["no-store"] } } },
+                },
                 "401": jsonResponse(errorSchema),
                 "403": jsonResponse(errorSchema),
                 "503": jsonResponse(errorSchema),
@@ -369,6 +395,7 @@ describe("API documentation", () => {
         }),
       }),
     );
+    expect(operation(document, "/api/auth/sign-out", "post").requestBody).toBeUndefined();
   }, 15000);
 
   it("describes the assignment fields and errors of every operation that takes tags", async () => {

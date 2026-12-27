@@ -16,6 +16,11 @@ them if they are already running. Open `/docs` on the Vite origin. Scalar loads 
 and habit operations require a Firebase ID token. The Worker generates the OpenAPI 3.1 document from
 the registered Hono operations and shared Zod schemas.
 
+The reference page loads `@scalar/api-reference@1.89.0` from jsDelivr.
+When upgrading `@scalar/hono-api-reference`, re-pin the browser script to an
+exact release and open `/docs` to confirm it renders and loads the same-origin
+`/openapi.yaml`.
+
 Run `pnpm --filter @repo/api validate:openapi` to validate the generated YAML
 and its operation inventory without starting the dev servers.
 
@@ -23,6 +28,27 @@ Cloudflare's production Worker uses `APP_ENV=production`. Both documentation
 paths return HTTP 404 in production, even if the enable flag is set. An existing
 non-production Cloudflare environment can opt in using Worker variables
 `APP_ENV=staging` and `API_DOCS_ENABLED=true`.
+
+## Authentication
+
+Send the owner's Firebase ID token as `Authorization: Bearer <token>`. Both
+authentication endpoints return `Cache-Control: no-store`.
+
+- GET `/api/auth/session` returns HTTP 200 with the verified UID and any email
+  in the token.
+- POST `/api/auth/sign-out` takes an empty request body and returns an empty
+  HTTP 204 after recording sign-out. Sign out ends the owner's session on every
+  device. The owner must sign in again to access protected data.
+
+Both endpoints return JSON errors with HTTP 401 for a missing, invalid, or
+revoked token, HTTP 403 for a valid token belonging to another UID, and HTTP
+503 when authorization or its storage is unavailable. Sign-out also returns
+503 when the write fails.
+
+The Worker stores the latest sign-out second as the decimal string
+`signOutAt` in Firestore at `ownerSessions/{encodedOwnerUid}`. A missing
+document means no sign-out is on record. Every protected request rejects a
+token whose Firebase `auth_time` is at or before the stored second.
 
 ## Tag assignments
 

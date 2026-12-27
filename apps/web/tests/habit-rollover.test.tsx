@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { nextCalendarDate, ownerDay } from "@repo/domain/habit-tracking";
 import type { HabitList, HabitSummary } from "@repo/schemas/habit";
+import { readSignOutAt } from "../../api/src/auth/owner-session-store";
 import { createHabitRepository } from "../../api/src/habits/habit-repository";
 import { createHabitRoutes } from "../../api/src/habits/habit-routes";
 import { memoryFirestore } from "../../api/tests/memory-firestore";
@@ -272,9 +273,10 @@ describe("owner day rollover while progress is open", () => {
 function habitApi(clock: () => Date) {
   const { db } = memoryFirestore();
   const routes = createHabitRoutes(
-    async () => ({ sub: "owner" }),
+    async () => ({ sub: "owner", auth_time: 0 }),
     async (_env, uid) => createHabitRepository(db, uid),
     clock,
+    (_env, uid) => readSignOutAt(db, uid),
   );
   const env = {
     FIREBASE_PROJECT_ID: "demo-addat",

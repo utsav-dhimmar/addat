@@ -20,6 +20,7 @@ import {
 import type { PlannerWrite } from "@repo/schemas/planner";
 import type { WorkerEnv } from "../worker-env";
 import type { TokenVerifier } from "../auth/owner-service";
+import type { ReadSignOutAt } from "../auth/owner-session-store";
 import { requireOwner } from "../auth/require-owner";
 import { connectFirestore } from "../firestore";
 import { plannerRepository, PlannerError } from "./planner-repository";
@@ -168,6 +169,7 @@ export function createPlannerRoutes(
   verify?: TokenVerifier,
   connect = connectFirestore,
   now = () => new Date(),
+  readSignOutAt?: ReadSignOutAt,
 ) {
   const app = new OpenAPIHono<WorkerEnv>({
     defaultHook: (r, c) => {
@@ -180,7 +182,7 @@ export function createPlannerRoutes(
       c.header("Cache-Control", "no-store");
       await next();
     },
-    requireOwner(verify),
+    requireOwner(verify, readSignOutAt),
     async (c, next) => {
       c.set("habitCalendar", ownerCalendar(c.env.OWNER_TIME_ZONE));
       await next();

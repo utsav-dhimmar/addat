@@ -34,9 +34,10 @@ function fixture(instant = "2026-12-27T22:00:00Z", config = env) {
   const { db, data } = memoryFirestore();
   const open = vi.fn(async () => db);
   const app = createPlannerRoutes(
-    async (sub) => ({ sub }),
+    async (sub) => ({ sub, auth_time: 0 }),
     open,
     () => new Date(instant),
+    async () => undefined,
   );
   function request(
     method: string,

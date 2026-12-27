@@ -9,6 +9,7 @@ import type {
   VerifiedSession,
 } from "@/features/auth/auth.types";
 import { sessionQueryOptions, verifySession } from "@/features/auth/session-query";
+import { recordSignOut } from "@/features/auth/sign-out";
 
 type AuthState =
   | Exclude<AccessState, { state: "authorized" }>
@@ -60,7 +61,7 @@ export function usePlannerAuth() {
           },
         });
       } else {
-        setAuth({ state: "signed-out" });
+        setAuth((current) => (current.state === "signed-out" ? current : { state: "signed-out" }));
       }
     },
     [clearPreviousSession],
@@ -130,11 +131,27 @@ export function usePlannerAuth() {
   }
 
   async function handleSignOut() {
+    const user = auth.state === "user" ? auth.user : undefined;
     setAction("sign-out");
     clearPreviousSession();
     try {
+      const recorded = user
+        ? await recordSignOut(user).then(
+            () => true,
+            () => false,
+          )
+        : true;
+      if (previousKey.current) return;
       await signOutOfGoogle();
-      if (!previousKey.current) setAuth({ state: "signed-out" });
+      if (!previousKey.current)
+        setAuth(
+          recorded
+            ? { state: "signed-out" }
+            : {
+                state: "signed-out",
+                message: "You signed out on this device. Other sessions may still be signed in.",
+              },
+        );
     } catch {
       if (!previousKey.current)
         setAuth({ state: "error", message: "Could not sign out. Please retry." });

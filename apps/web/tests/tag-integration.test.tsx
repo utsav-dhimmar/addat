@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
+import { readSignOutAt } from "../../api/src/auth/owner-session-store";
 import { createHabitRepository } from "../../api/src/habits/habit-repository";
 import { createHabitRoutes } from "../../api/src/habits/habit-routes";
 import { createPlannerRoutes } from "../../api/src/planner/planner-routes";
@@ -36,6 +37,8 @@ vi.mock("@/features/auth/auth-client", () => ({
   signOutOfGoogle: vi.fn(),
   signInWithGoogle: vi.fn(),
 }));
+vi.mock("@/features/auth/sign-out", () => ({ recordSignOut: vi.fn() }));
+
 vi.mock("@/features/auth/session-query", async (original) => ({
   ...(await original<typeof import("@/features/auth/session-query")>()),
   verifySession: vi.fn(),
@@ -46,11 +49,12 @@ const clock = () => new Date("2026-12-06T20:00:00Z");
 const taskId = "550e8400-e29b-41d4-a716-446655440030";
 const milestoneId = "550e8400-e29b-41d4-a716-446655440040";
 /** The web session's token is a stand-in, so every request is the allowlisted owner. */
-const asOwner = async () => ({ sub: owner.uid });
+const asOwner = async () => ({ sub: owner.uid, auth_time: 0 });
 
 /** The real tag, habit and planner routes over one in-memory Firestore. */
 function backend() {
   const memory = memoryFirestore();
+  const readSession = (_env: unknown, uid: string) => readSignOutAt(memory.db, uid);
   const env = {
     FIREBASE_PROJECT_ID: "demo-addat",
     ALLOWED_FIREBASE_UID: owner.uid,
@@ -60,9 +64,14 @@ function backend() {
     asOwner,
     async (_env, uid) => createHabitRepository(memory.db, uid),
     clock,
+    readSession,
   );
-  const tags = createTagRoutes(asOwner, async (_env, uid) => createTagRepository(memory.db, uid));
-  const planner = createPlannerRoutes(asOwner, async () => memory.db, clock);
+  const tags = createTagRoutes(
+    asOwner,
+    async (_env, uid) => createTagRepository(memory.db, uid),
+    readSession,
+  );
+  const planner = createPlannerRoutes(asOwner, async () => memory.db, clock, readSession);
   const handle = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input).replace(/^\/api/, "");
     const routes = path.startsWith("/tags") ? tags : path.startsWith("/planner") ? planner : habits;

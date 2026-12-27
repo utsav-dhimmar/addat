@@ -36,10 +36,11 @@ function fixture() {
     createHabitRoutes(
       async (token) => {
         if (token === "invalid") throw new Error("Invalid token");
-        return { sub: token };
+        return { sub: token, auth_time: 0 };
       },
       open,
       () => now,
+      async () => undefined,
     ),
   );
   const request = (method: string, path = "", body?: string) =>
