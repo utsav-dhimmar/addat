@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "@hono/zod-openapi";
 import { FirestoreError, firestoreOwnerKey } from "../src/firestore";
 import { createHabitRepository } from "../src/habits/habit-repository";
 import { createTagRepository } from "../src/tags/tag-repository";
 import { TagAssignmentError } from "../src/tags/tag-lookup";
+import { deferred } from "./deferred";
 import { memoryFirestore } from "./memory-firestore";
 
 const date = "2026-12-06";
@@ -31,6 +32,56 @@ describe("habit repository", () => {
     await expect(other.save(habit.id, date, { value: false }, today)).rejects.toMatchObject({
       kind: "missing",
     });
+  });
+
+  it("overlaps Today's entry and tag batches while preserving missing and incomplete entries", async () => {
+    const { db, requests } = memoryFirestore();
+    const tags = createTagRepository(db, "owner");
+    const repo = createHabitRepository(db, "owner");
+    const live = await tags.create({ name: "live", color: "#2563EB" });
+    const deleted = await tags.create({ name: "deleted", color: "#7C3AED" });
+    const read = await repo.create({ type: "boolean", name: "Read", tagIds: [live.id] }, today);
+    const walk = await repo.create({ type: "boolean", name: "Walk", tagIds: [deleted.id] }, today);
+    const archived = await repo.create({ type: "boolean", name: "Cycle" }, today);
+    await repo.save(read.id, date, { value: false }, today);
+    await repo.save(archived.id, date, { value: true }, today);
+    await repo.change(archived.id, { action: "archive" }, today);
+    await tags.remove(deleted.id);
+
+    const lookup = deferred<void>();
+    const request = db.request.bind(db);
+    const spy = vi.spyOn(db, "request").mockImplementation(async (path, body) => {
+      if (path === ":batchGet") await lookup.promise;
+      return request(path, body);
+    });
+    const listed = repo.list(date);
+    try {
+      await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
+      expect(spy.mock.calls[1]?.[1]).toMatchObject({
+        documents: [
+          habitPath("owner", read.id) + "/entries/" + date,
+          habitPath("owner", walk.id) + "/entries/" + date,
+        ],
+      });
+    } finally {
+      lookup.resolve();
+      await listed;
+    }
+    expect(await listed).toMatchObject({
+      habits: [
+        { id: archived.id, archivedDate: date },
+        { id: read.id, tagIds: [live.id] },
+        { id: walk.id, tagIds: [] },
+      ],
+      todayEntries: [{ habitId: read.id, date, value: false, complete: false }],
+    });
+    spy.mockRestore();
+    requests.length = 0;
+    expect(await createHabitRepository(db, "empty").list(date)).toEqual({
+      habits: [],
+      todayEntries: [],
+    });
+    expect(requests).toHaveLength(1);
   });
 
   it("reuses a single date document for concurrent writes and transaction retries", async () => {

@@ -173,3 +173,23 @@ The owner SHALL be able to assign, replace and clear tags on open and completed 
 - **WHEN** the owner creates two goals with the same title, assigns work to one, completes it and replaces work with learning
 - **THEN** Year still shows one of two complete and only the completed goal shows learning after reload
 - **AND** reopening keeps learning and clearing it leaves both goals open in the same order
+
+### Requirement: Load the Year view on selection
+
+The SPA SHALL defer the Year view's JavaScript and milestone requests until the verified owner selects Year. When the selection needs a milestone read, that read SHALL be able to start while the view code loads. The view switch SHALL remain accessible during loading and code load failures.
+
+#### Scenario: Open Planner and stay on Week
+
+- **WHEN** the verified owner opens `/planner` with a cold browser cache and stays on Week
+- **THEN** Week loads and the browser requests neither the Year view's JavaScript nor milestone data
+
+#### Scenario: Select Year on a slow connection
+
+- **WHEN** the owner activates Year, the Year view code is delayed, and a milestone read is needed
+- **THEN** the milestone request starts while the code is pending and the page announces that Year is loading
+- **AND** the owner can return to Week with the previous week's selection intact
+
+#### Scenario: Year code is unavailable
+
+- **WHEN** the Year view code fails to load after the owner selects Year
+- **THEN** Planner identifies the loading failure and offers a way back to Week

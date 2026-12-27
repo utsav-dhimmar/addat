@@ -3,6 +3,7 @@ import { z } from "@hono/zod-openapi";
 import { FirestoreError, firestoreOwnerKey } from "../src/firestore";
 import { plannerRepository } from "../src/planner/planner-repository";
 import { TagAssignmentError } from "../src/tags/tag-lookup";
+import { deferred } from "./deferred";
 import { memoryFirestore } from "./memory-firestore";
 const date = "2026-12-28",
   today = () => date,
@@ -53,6 +54,40 @@ it("reads one snapshot in owner scope, releases failures, never materializes wee
   expect((await plannerRepository(db, "another").read(date, date, "UTC")).tasks).toEqual([]);
   for (const doc of data.values()) doc.fields = {};
   await expect(read()).rejects.toThrow();
+  expect(requests.at(-1)).toBe(":rollback");
+});
+it("starts all independent reads and releases their transaction after the last one settles", async () => {
+  const { db, read, requests } = setup();
+  const lookup = deferred<void>();
+  const queries = deferred<void>();
+  const failure = new FirestoreError("UNAVAILABLE");
+  const request = db.request.bind(db);
+  const spy = vi.spyOn(db, "request").mockImplementation(async (path, body) => {
+    if (path === ":batchGet") {
+      await lookup.promise;
+      throw failure;
+    }
+    if (path.endsWith(":runQuery")) await queries.promise;
+    return request(path, body);
+  });
+
+  const rejected = expect(read()).rejects.toBe(failure);
+  try {
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(4));
+    expect(spy.mock.calls.slice(1).map(([, body]) => body)).toMatchObject([
+      { transaction: "1" },
+      { transaction: "1" },
+      { transaction: "1" },
+    ]);
+    lookup.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(requests).not.toContain(":rollback");
+  } finally {
+    lookup.resolve();
+    queries.resolve();
+    await rejected;
+  }
   expect(requests.at(-1)).toBe(":rollback");
 });
 it("clears fields independently and prevents stale writes, duplicate tasks and resurrection", async () => {

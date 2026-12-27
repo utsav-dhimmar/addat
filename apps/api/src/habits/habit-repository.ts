@@ -126,24 +126,25 @@ export function createHabitRepository(db: Firestore, uid: string): HabitReposito
       const habits = definitions.map(readDefinition);
       habits.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
       const active = habits.filter((habit) => !habit.archivedDate);
-      const entries = active.length
-        ? await readFirestoreDocuments(
-            db,
-            active.map((habit) => entryPath(habit.id, today)),
-          )
-        : new Map<string, FirestoreDocument>();
+      const [entries, available] = await Promise.all([
+        active.length
+          ? readFirestoreDocuments(
+              db,
+              active.map((habit) => entryPath(habit.id, today)),
+            )
+          : new Map<string, FirestoreDocument>(),
+        availableTagIds(
+          db,
+          uid,
+          habits.flatMap((habit) => habit.tagIds),
+        ),
+      ]);
       const todayEntries = active.flatMap((habit) => {
         const entry = entries.get(entryPath(habit.id, today));
         return entry
           ? [score(habit, today, saveHabitEntrySchema.parse(decodeHabitData(entry)))]
           : [];
       });
-      // One batched catalog read covers every habit, and an empty set of tags reads nothing.
-      const available = await availableTagIds(
-        db,
-        uid,
-        habits.flatMap((habit) => habit.tagIds),
-      );
       return {
         habits: habits.map((habit) =>
           summarize(
