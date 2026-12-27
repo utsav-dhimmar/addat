@@ -16,7 +16,10 @@ import { z } from "@hono/zod-openapi";
  */
 
 /** Success payload of the OAuth token endpoint for the service-account assertion. */
-export const oauthTokenSchema = z.object({ access_token: z.string().min(1) });
+export const oauthTokenSchema = z.object({
+  access_token: z.string().min(1),
+  expires_in: z.int().positive().catch(0),
+});
 
 /** Firestore error envelope. Only the status is kept because it is safe to classify. */
 export const firestoreErrorSchema = z.object({ error: z.object({ status: z.string() }) });

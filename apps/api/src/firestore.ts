@@ -16,6 +16,18 @@ import type { WorkerEnv } from "./worker-env";
 
 const tokenUrl = "https://oauth2.googleapis.com/token";
 const pageSize = "100";
+const refreshMarginMs = 60_000;
+
+type ServiceCredential = {
+  project: string;
+  email: string;
+  privateKey: string;
+  token: string;
+  usableUntil: number;
+};
+
+// Only completed credentials can cross requests within the same Worker isolate.
+let cachedCredential: ServiceCredential | undefined;
 
 /** A provider or configuration failure with a status safe to classify. */
 export class FirestoreError extends Error {
@@ -24,20 +36,11 @@ export class FirestoreError extends Error {
   }
 }
 
-/**
- * Connects to Firestore as the service account in `env`.
- * @throws {FirestoreError} `CONFIGURATION` when the project or credentials are missing or malformed, `TOKEN` when the token endpoint rejects the assertion.
- */
-export async function connectFirestore(env: WorkerEnv["Bindings"]): Promise<Firestore> {
-  const project = env?.FIREBASE_PROJECT_ID;
-  if (!project || !/^[a-z][a-z0-9-]+$/.test(project)) {
-    throw new FirestoreError("CONFIGURATION");
-  }
-
-  const email = env.FIRESTORE_SERVICE_ACCOUNT_EMAIL;
-  const privateKey = env.FIRESTORE_PRIVATE_KEY;
-
-  if (!email || !privateKey) throw new FirestoreError("CONFIGURATION");
+async function mintFirestoreCredential(
+  project: string,
+  email: string,
+  privateKey: string,
+): Promise<ServiceCredential> {
   const key = await importPKCS8(privateKey.replaceAll("\\n", "\n"), "RS256");
   const assertion = await new SignJWT({ scope: "https://www.googleapis.com/auth/datastore" })
     .setProtectedHeader({ alg: "RS256" })
@@ -46,6 +49,7 @@ export async function connectFirestore(env: WorkerEnv["Bindings"]): Promise<Fire
     .setIssuedAt()
     .setExpirationTime("5m")
     .sign(key);
+  const startedAt = Date.now();
   const tokenResponse = await fetch(tokenUrl, {
     method: "POST",
     body: new URLSearchParams({
@@ -55,7 +59,34 @@ export async function connectFirestore(env: WorkerEnv["Bindings"]): Promise<Fire
     signal: AbortSignal.timeout(8000),
   });
   if (!tokenResponse.ok) throw new FirestoreError("TOKEN");
-  const token = oauthTokenSchema.parse(await tokenResponse.json()).access_token;
+  const { access_token: token, expires_in: expiresIn } = oauthTokenSchema.parse(
+    await tokenResponse.json(),
+  );
+  const usableUntil = startedAt + expiresIn * 1000 - refreshMarginMs;
+  return { project, email, privateKey, token, usableUntil };
+}
+
+/** Connects to Firestore using the configured service account and a request-local client. */
+export async function connectFirestore(env: WorkerEnv["Bindings"]): Promise<Firestore> {
+  const project = env?.FIREBASE_PROJECT_ID;
+  const email = env?.FIRESTORE_SERVICE_ACCOUNT_EMAIL;
+  const privateKey = env?.FIRESTORE_PRIVATE_KEY;
+  if (!project || !/^[a-z][a-z0-9-]+$/.test(project) || !email || !privateKey) {
+    throw new FirestoreError("CONFIGURATION");
+  }
+
+  const matchesBindings = (credential: ServiceCredential) =>
+    credential.project === project &&
+    credential.email === email &&
+    credential.privateKey === privateKey;
+  let credential = cachedCredential;
+  if (!credential || !matchesBindings(credential) || credential.usableUntil <= Date.now()) {
+    credential = await mintFirestoreCredential(project, email, privateKey);
+    if (Number.isSafeInteger(credential.usableUntil) && credential.usableUntil > Date.now()) {
+      cachedCredential = credential;
+    }
+  }
+  const { token } = credential;
 
   const documents = `projects/${project}/databases/(default)/documents`;
   async function request(path: string, body?: object) {
@@ -64,6 +95,10 @@ export async function connectFirestore(env: WorkerEnv["Bindings"]): Promise<Fire
       ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(8000),
     });
+    const current = cachedCredential;
+    if (response.status === 401 && current?.token === token && matchesBindings(current)) {
+      cachedCredential = undefined;
+    }
     const data: unknown = await response.json();
     if (!response.ok) {
       const failure = firestoreErrorSchema.safeParse(data);

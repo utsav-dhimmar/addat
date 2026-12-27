@@ -111,11 +111,20 @@ export function plannerRepository(db: Firestore, uid: string) {
       );
       try {
         const name = path("weeks", monday);
-        const doc = (await readFirestoreDocuments(db, [name], transaction)).get(name);
-        const templates = (await list(transaction, "templates")).map(schedule);
+        // Rollback must wait for every read, including when one fails early.
+        const [week, templateRecords, taskRecords] = await Promise.allSettled([
+          readFirestoreDocuments(db, [name], transaction),
+          list(transaction, "templates"),
+          list(transaction, "tasks", [monday, dates.at(-1) ?? monday]),
+        ]);
+        if (week.status === "rejected") throw week.reason;
+        const doc = week.value.get(name);
+        if (templateRecords.status === "rejected") throw templateRecords.reason;
+        const templates = templateRecords.value.map(schedule);
+        if (taskRecords.status === "rejected") throw taskRecords.reason;
         const tasks: Task[] = [];
         const exceptions = new Map<string, Exception>();
-        for (const record of await list(transaction, "tasks", [monday, dates.at(-1) ?? monday])) {
+        for (const record of taskRecords.value) {
           const value = recordSchema.parse(decode(record));
           if ("deleted" in value) continue;
           const id = "id" in value ? value.id : value.templateId + "_" + value.date;
