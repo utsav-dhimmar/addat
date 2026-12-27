@@ -77,7 +77,9 @@ describe("app routes", () => {
 
   it("opens the planner sign-in screen directly while public routes remain accessible", async () => {
     renderAt("/planner");
-    expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Sign in with Google" }, { timeout: 3000 }),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Focus of the Week")).not.toBeInTheDocument();
   });
 

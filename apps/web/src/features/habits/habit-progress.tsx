@@ -6,10 +6,12 @@ import { Button } from "@repo/ui/components/button";
 import { Skeleton } from "@repo/ui/components/skeleton";
 import { Spinner } from "@repo/ui/components/spinner";
 import { ChevronRight } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { lazy, useId, useMemo, useState } from "react";
 import type { VerifiedSession } from "@/features/auth/auth.types";
-import { HabitHeatmap } from "@/features/habits/habit-heatmap";
 import { useHabitProgressHistory, useHabitRollover } from "@/features/habits/habit-queries";
+import { DeferredPanel } from "@/shared/deferred-panel";
+
+const HabitHeatmap = lazy(() => import("@/features/habits/habit-heatmap"));
 
 /** One streak count beneath its name. */
 function StreakFigure({ label, count }: { label: string; count: number }) {
@@ -103,9 +105,14 @@ function ProgressPanel({
             />
             <StreakFigure label="Longest streak" count={streaks.longest} />
           </dl>
-          <HabitHeatmap period={displayedPeriod} entries={data} />
         </>
       ) : null}
+      <DeferredPanel
+        pending={history.isPending ? null : "Loading heatmap…"}
+        failed="Could not load the heatmap."
+      >
+        <HabitHeatmap period={displayedPeriod} entries={data} />
+      </DeferredPanel>
     </div>
   );
 }

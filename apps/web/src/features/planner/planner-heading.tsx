@@ -7,11 +7,13 @@ export function PlannerHeading({
   view,
   label,
   busy,
+  focusView,
   change,
 }: {
   view: "Week" | "Year";
   label: string;
   busy: boolean;
+  focusView: boolean;
   change: () => void;
 }) {
   return (
@@ -24,6 +26,7 @@ export function PlannerHeading({
             size="sm"
             variant={view === name ? "default" : "ghost"}
             aria-pressed={view === name}
+            autoFocus={focusView && view === name}
             disabled={busy}
             onClick={() => {
               if (view !== name) change();

@@ -3,7 +3,8 @@ import type { Plan, PlannerWrite, Schedule } from "@repo/schemas/planner";
 import { weekdayOf } from "@repo/domain/planner";
 import { Button } from "@repo/ui/components/button";
 import type { VerifiedSession } from "@/features/auth/auth.types";
-import { isTagAssignmentError, TagLabels, TagPicker } from "@/features/tags/tag-assignment";
+import { isTagAssignmentError, TagLabels } from "@/features/tags/tag-assignment";
+import { TagPicker } from "@/features/tags/tag-picker";
 import { RequestError } from "@/shared/http/request.types";
 
 const input = "planner-input mt-2 block";

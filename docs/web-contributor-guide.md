@@ -48,13 +48,14 @@ Streaks and the heatmap sit in a collapsed section inside History. Both come
 from one confirmed snapshot, and neither owns a request of its own beyond what
 the habits query module already schedules.
 
-- **Read on expansion.** Nothing is requested until the owner expands the
+- **Read on expansion.** The lifetime history and heatmap code load only when the owner expands the
   section. [`useHabitProgressHistory`](../apps/web/src/features/habits/habit-queries.ts)
   then reads the selected habit's whole history through the existing entries
   endpoint, with a range from the habit's start date through its archive date
   or the API's today. A year-only read would cut runs that cross January 1, and
   a stored counter would need repairing after a correction, so the streaks are
-  derived on every render instead. The read shares the 60-second freshness
+  derived from confirmed history. The read can finish while the heatmap code is
+  still downloading and shares the 60-second freshness
   window and the invalidation above.
 - **One snapshot, two views.** Streaks and the calendar derive from the same
   confirmed entries, so they cannot disagree. The displayed year is local state:
@@ -187,7 +188,7 @@ A move refreshes the origin and destination. A schedule change invalidates every
 
 ## Yearly milestone queries
 
-Week and Year keep independent selections while Planner is mounted. Only the active panel observes its queries. Year entry and This year use `[...session.key, "milestones", "current", visit]`. The API's owner calendar year seeds `[...session.key, "milestones", year]`, which stays fresh for 60 seconds. Query timers, focus and remount checks refresh the pinned year across owner midnight. Only the returned date determines overdue labels.
+Week and Year keep independent selections while Planner is mounted. Only the active panel observes its queries. Selecting Year starts its read while the Year view and milestone editor load. The view switch remains available during that download. Year entry and This year use `[...session.key, "milestones", "current", visit]`. The API's owner calendar year seeds `[...session.key, "milestones", year]`, which stays fresh for 60 seconds. Query timers, focus and remount checks refresh the pinned year across owner midnight. Only the returned date determines overdue labels.
 
 Keep milestone keys separate from weekly schedule invalidation. Confirmed writes update the cached list before refreshing the active year. A move also invalidates the destination. A failed refresh leaves the confirmed result visible. A missing record or revision conflict triggers a refresh for comparison while retaining the draft. The shared transport and verified session handle cancellation and teardown.
 
@@ -196,13 +197,14 @@ Keep milestone keys separate from weekly schedule invalidation. Confirmed writes
 Habits and both Planner views store only tag IDs. Every name and color the
 owner reads comes from the catalog read the tags feature already owns.
 
-- **One shared lookup.** [`tag-assignment.tsx`](../apps/web/src/features/tags/tag-assignment.tsx)
-  exports `TagLabels` and `TagPicker`. Both observe `tagListQueryOptions(session)`,
+- **One shared lookup.** [`TagLabels`](../apps/web/src/features/tags/tag-assignment.tsx)
+  and [`TagPicker`](../apps/web/src/features/tags/tag-picker.tsx) observe `tagListQueryOptions(session)`,
   the same session-scoped key the Tags page uses, so a session makes one catalog
   read and a rename, recolor or deletion shows everywhere on the next catalog
   refresh without refetching a habit, week or year. Labels list tags in catalog
   order, with a decorative swatch beside readable text, and skip any ID the
-  catalog no longer has. Nothing is ever matched by name.
+  catalog no longer has. Week can show labels before it needs picker code.
+  Opening an editor starts any needed catalog read while the search controls load.
 - **Drafts stay with the host.** The picker is controlled: it receives the host's
   draft and reports each change. Cancel is the host discarding its draft.
 - **Session lifetime.** Catalog reads and selections sit under the verified

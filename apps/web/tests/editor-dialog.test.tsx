@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CreateHabitForm } from "@/features/habits/habit-forms";
 import { TagCatalog } from "@/features/tags/tag-catalog";
 import type { VerifiedSession } from "@/features/auth/auth.types";
-import { renderWithQuery, stubFeatureFetch } from "./test-utils";
+import { chooseOption, renderWithQuery, stubFeatureFetch } from "./test-utils";
 
 const session: VerifiedSession = {
   key: ["planner-session", "owner", 1],
@@ -35,6 +35,7 @@ afterEach(() => {
 });
 
 it("opens a blank habit editor, keeps failed saves editable and closes after success", async () => {
+  const tag = { id: crypto.randomUUID(), name: "Learning", color: "#123456" };
   const api = vi
     .fn<typeof fetch>()
     .mockRejectedValueOnce(new Error("Offline"))
@@ -45,11 +46,14 @@ it("opens a blank habit editor, keeps failed saves editable and closes after suc
         type: "boolean",
         startDate: "2026-12-19",
         archivedDate: null,
-        tagIds: [],
+        tagIds: [tag.id],
         tagRevision: 0,
       }),
     );
-  stubFeatureFetch(api);
+  stubFeatureFetch(
+    api,
+    vi.fn<typeof fetch>(async () => Response.json([tag])),
+  );
   renderWithQuery(<CreateHabitForm session={session} />);
   const trigger = screen.getByRole("button", { name: "New habit" });
   expect(screen.queryByLabelText("Name")).toBeNull();
@@ -57,6 +61,18 @@ it("opens a blank habit editor, keeps failed saves editable and closes after suc
   const editor = within(screen.getByRole("dialog", { name: "New habit" }));
   const name = editor.getByLabelText("Name");
   expect(name).toHaveFocus();
+  const type = editor.getByRole("combobox", { name: "Type" });
+  fireEvent.click(type);
+  expect(await editor.findByRole("option", { name: "Quantity" })).toBeVisible();
+  fireEvent.keyDown(editor.getByRole("listbox"), { key: "Escape" });
+  await waitFor(() => expect(type).toHaveAttribute("aria-expanded", "false"));
+  await chooseOption(type, "Quantity");
+  expect(editor.getByLabelText("Daily target")).toBeVisible();
+  await chooseOption(type, "Yes or no");
+  const tags = await editor.findByRole("combobox", { name: "Add a tag" });
+  fireEvent.input(tags, { target: { value: "earn" }, inputType: "insertText" });
+  fireEvent.click(await editor.findByRole("option", { name: "Learning" }));
+  expect(editor.getByRole("button", { name: "Remove Learning" })).toBeVisible();
   fireEvent.change(name, { target: { value: "Read" } });
   const save = editor.getByRole("button", { name: "Add habit" });
   fireEvent.click(save);

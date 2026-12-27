@@ -2,11 +2,38 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@/shared/query-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import type { RouterHistory } from "@tanstack/react-router";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
 import type { Mock } from "vitest";
 import { createAppRouter } from "@/router";
+
+/** Holds asynchronous work until the test releases it. */
+export function deferred<T>() {
+  const completion: { resolve?: (value: T) => void } = {};
+  const promise = new Promise<T>((finish) => {
+    completion.resolve = finish;
+  });
+  if (!completion.resolve) throw new Error("Promise is not initialized");
+  return { promise, resolve: completion.resolve };
+}
+
+export async function chooseOption(trigger: HTMLElement, name: string) {
+  fireEvent.click(trigger);
+  const option = await screen.findByRole("option", { name });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+}
+
+export async function searchOption(input: HTMLElement, name: string) {
+  fireEvent.input(input, { target: { value: name }, inputType: "insertText" });
+  fireEvent.click(await screen.findByRole("option", { name }));
+}
+
+export async function searchHabit(trigger: HTMLElement, name: string) {
+  fireEvent.click(trigger);
+  await searchOption(await screen.findByRole("combobox", { name: "Search habits" }), name);
+}
 
 /** A deterministic client: no retries or focus refetches during a test. */
 export function testQueryClient() {

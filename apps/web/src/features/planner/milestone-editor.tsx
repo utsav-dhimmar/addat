@@ -4,7 +4,8 @@ import { Button } from "@repo/ui/components/button";
 import type { Milestone, MilestoneYear } from "@repo/schemas/milestone";
 import { saveMilestoneSchema, yearSchema } from "@repo/schemas/milestone";
 import type { VerifiedSession } from "@/features/auth/auth.types";
-import { isTagAssignmentError, TagLabels, TagPicker } from "@/features/tags/tag-assignment";
+import { isTagAssignmentError, TagLabels } from "@/features/tags/tag-assignment";
+import { TagPicker } from "@/features/tags/tag-picker";
 import { isConflict } from "@/features/planner/milestone-queries";
 
 export type Draft = {

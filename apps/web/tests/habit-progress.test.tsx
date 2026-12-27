@@ -1,13 +1,30 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { HabitSummary, SavedHabitEntry } from "@repo/schemas/habit";
 import type { VerifiedSession } from "@/features/auth/auth.types";
 import { HabitHistory } from "@/features/habits/habit-history";
 import { HabitProgress } from "@/features/habits/habit-progress";
 import { habitTodayKey } from "@/features/habits/habit-queries";
-import { stubFeatureFetch, testQueryClient } from "./test-utils";
+import {
+  chooseOption,
+  deferred,
+  searchHabit,
+  stubFeatureFetch,
+  testQueryClient,
+} from "./test-utils";
+
+const renderHeatmap = vi.hoisted(() => vi.fn());
+vi.mock("@/features/habits/habit-heatmap", async (original) => {
+  const { default: Heatmap } = await original<typeof import("@/features/habits/habit-heatmap")>();
+  return {
+    default: function HeatmapPresentation(props: ComponentProps<typeof Heatmap>) {
+      renderHeatmap();
+      return <Heatmap {...props} />;
+    },
+  };
+});
 
 const id = "550e8400-e29b-41d4-a716-446655440000";
 const secondId = "550e8400-e29b-41d4-a716-446655440001";
@@ -44,6 +61,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   fetchApi.mockReset();
+  renderHeatmap.mockReset();
 });
 
 /** Puts the clock at noon UTC on an API date. */
@@ -141,7 +159,7 @@ function details() {
   return within(screen.getByRole("group", { name: "Day details" }));
 }
 
-const loaded = () => screen.findByRole("grid");
+const loaded = () => screen.findByRole("grid", {}, { timeout: 3000 });
 
 /** The section's toggle, wherever History shows it. */
 const sectionToggle = () => screen.getByRole("button", { name: "Streaks and heatmap" });
@@ -164,6 +182,31 @@ describe("Streaks and heatmap section", () => {
     expect(toggle).not.toHaveAttribute("aria-controls");
     expect(screen.queryByRole("grid")).toBeNull();
     expect(fetchApi).not.toHaveBeenCalled();
+    expect(renderHeatmap).not.toHaveBeenCalled();
+  });
+
+  it("starts the lifetime read during the heatmap load and reuses its result", async () => {
+    const download = deferred<void>();
+    const read = deferred<Response>();
+    renderHeatmap.mockImplementation(() => {
+      throw download.promise;
+    });
+    fetchApi.mockReturnValue(read.promise);
+    open().expand();
+    expect(await screen.findByText("Loading progress…")).toHaveAttribute("role", "status");
+    await waitFor(() => expect(renderHeatmap).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(requests()).toEqual([`/api/habits/${id}/entries?from=2024-03-01&to=${today}`]),
+    );
+    await act(async () => read.resolve(Response.json({ entries: [] })));
+    expect(await screen.findByText("Loading heatmap…")).toHaveAttribute("role", "status");
+    fireEvent.click(sectionToggle());
+    renderHeatmap.mockReset();
+    await act(async () => download.resolve());
+    expect(screen.queryByRole("grid")).toBeNull();
+    fireEvent.click(sectionToggle());
+    await loaded();
+    expect(fetchApi).toHaveBeenCalledTimes(1);
   });
 
   it("reads only the selected habit's lifetime history on expansion", async () => {
@@ -301,9 +344,10 @@ describe("yearly heatmap", () => {
     open().expand();
     await loaded();
     const year = screen.getByLabelText("Year");
-    expect(year).toHaveValue("2026");
+    expect(year).toHaveTextContent(/^2026$/);
+    fireEvent.click(year);
     expect(
-      within(year)
+      within(await screen.findByRole("listbox"))
         .getAllByRole("option")
         .map((option) => option.textContent),
     ).toEqual(["2026", "2025", "2024"]);
@@ -313,8 +357,9 @@ describe("yearly heatmap", () => {
     fetchApi.mockImplementation(replies([]));
     open({ ...walk, startDate: "2026-12-01" }).expand();
     await loaded();
-    expect(within(screen.getByLabelText("Year")).getAllByRole("option")).toHaveLength(1);
     expect(screen.getByRole("grid", { name: "2026 calendar" })).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Year"));
+    expect(within(await screen.findByRole("listbox")).getAllByRole("option")).toHaveLength(1);
   });
 
   it("changes years without another read or a change to the lifetime counts", async () => {
@@ -323,12 +368,12 @@ describe("yearly heatmap", () => {
     );
     open().expand();
     await loaded();
-    fireEvent.change(screen.getByLabelText("Year"), { target: { value: "2025" } });
+    await chooseOption(screen.getByLabelText("Year"), "2025");
     expect(screen.getByRole("grid", { name: "2025 calendar" })).toBeInTheDocument();
     expect(document.querySelectorAll("[data-date]")).toHaveLength(365);
     expect(figure("Longest streak").getByText("1")).toBeInTheDocument();
     expect(fetchApi).toHaveBeenCalledTimes(1);
-    fireEvent.change(screen.getByLabelText("Year"), { target: { value: "2024" } });
+    await chooseOption(screen.getByLabelText("Year"), "2024");
     expect(screen.getByRole("grid", { name: "2024 calendar" })).toBeInTheDocument();
     expect(document.querySelectorAll("[data-date]")).toHaveLength(366);
     expect(fetchApi).toHaveBeenCalledTimes(1);
@@ -363,10 +408,11 @@ describe("yearly heatmap", () => {
     progress.expand();
     await loaded();
     // Choosing the latest year by hand returns to following it.
-    fireEvent.change(screen.getByLabelText("Year"), { target: { value: "2026" } });
+    await chooseOption(screen.getByLabelText("Year"), "2025");
+    await chooseOption(screen.getByLabelText("Year"), "2026");
     progress.advance("2027-01-01");
     await screen.findByRole("grid", { name: "2027 calendar" });
-    expect(screen.getByLabelText("Year")).toHaveValue("2027");
+    expect(screen.getByLabelText("Year")).toHaveTextContent(/^2027$/);
     expect(figure("Current streak").getByText("3")).toBeInTheDocument();
     expect(cell("2027-01-01")).toHaveAttribute("aria-current", "date");
   });
@@ -376,10 +422,10 @@ describe("yearly heatmap", () => {
     const progress = open(walk, "2026-12-31");
     progress.expand();
     await loaded();
-    fireEvent.change(screen.getByLabelText("Year"), { target: { value: "2025" } });
+    await chooseOption(screen.getByLabelText("Year"), "2025");
     progress.advance("2027-01-01");
     await screen.findByRole("grid", { name: "2025 calendar" });
-    expect(screen.getByLabelText("Year")).toHaveValue("2025");
+    expect(screen.getByLabelText("Year")).toHaveTextContent(/^2025$/);
   });
 
   it("names each date with a status, its saved value and its own target", async () => {
@@ -489,6 +535,41 @@ describe("yearly heatmap", () => {
 describe("progress inside History", () => {
   const run: HabitSummary = { ...walk, id: secondId, name: "Run", startDate: "2026-06-01" };
 
+  it("keeps the correction draft through heatmap failure and discards the view on a habit change", async () => {
+    fetchApi.mockImplementation(replies([entry(today, 4500)]));
+    const download = deferred<void>();
+    renderHeatmap.mockImplementation(() => {
+      throw download.promise;
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    openHistory([walk, run]);
+    fireEvent.click(historyRegion().getByRole("button", { name: "Load history" }));
+    const value = await historyRegion().findByLabelText("Value for Walk");
+    fireEvent.change(value, { target: { value: "5000" } });
+    fireEvent.click(sectionToggle());
+    await screen.findByText("Loading heatmap…");
+    renderHeatmap.mockImplementation(() => {
+      throw new Error("Heatmap download failed");
+    });
+    await act(async () => download.resolve());
+    expect(await screen.findByText("Could not load the heatmap.")).toHaveAttribute("role", "alert");
+    fireEvent.click(sectionToggle());
+    expect(value).toHaveValue(5000);
+    expect(value).toBeEnabled();
+
+    const secondDownload = deferred<void>();
+    renderHeatmap.mockImplementation(() => {
+      throw secondDownload.promise;
+    });
+    fireEvent.click(sectionToggle());
+    await screen.findByText("Loading heatmap…");
+    await searchHabit(historyRegion().getByLabelText("Habit"), run.name);
+    renderHeatmap.mockReset();
+    await act(async () => secondDownload.resolve());
+    expect(sectionToggle()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("grid")).toBeNull();
+  });
+
   it("covers the habit's whole lifetime whatever range the editor has loaded", async () => {
     fetchApi.mockImplementation(
       replies([...runEnding("2026-11-30", 9), entry("2026-12-01", 4500), entry(today, 5000)]),
@@ -518,7 +599,7 @@ describe("progress inside History", () => {
     openHistory([walk, run]);
     fireEvent.click(sectionToggle());
     await loaded();
-    fireEvent.change(historyRegion().getByLabelText("Habit"), { target: { value: secondId } });
+    await searchHabit(historyRegion().getByLabelText("Habit"), run.name);
     // Progress belongs to the detail History keeps per habit, so it opens closed again.
     expect(sectionToggle()).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("grid")).toBeNull();
@@ -541,7 +622,7 @@ describe("progress inside History", () => {
     openHistory([walk, run]);
     fireEvent.click(sectionToggle());
     expect(await screen.findByRole("status")).toHaveTextContent("Loading progress");
-    fireEvent.change(historyRegion().getByLabelText("Habit"), { target: { value: secondId } });
+    await searchHabit(historyRegion().getByLabelText("Habit"), run.name);
     fireEvent.click(sectionToggle());
     await loaded();
     await act(async () => respond?.(Response.json({ entries: runEnding("2026-12-06", 7) })));
@@ -560,7 +641,7 @@ describe("progress inside History", () => {
     fireEvent.change(value, { target: { value: "5000" } });
     fireEvent.click(sectionToggle());
     await loaded();
-    fireEvent.change(historyRegion().getByLabelText("Year"), { target: { value: "2025" } });
+    await chooseOption(historyRegion().getByLabelText("Year"), "2025");
     expect(historyRegion().getByRole("grid", { name: "2025 calendar" })).toBeInTheDocument();
     expect(historyRegion().getByLabelText("From")).toHaveValue(today);
     expect(historyRegion().getByLabelText("To")).toHaveValue(today);
