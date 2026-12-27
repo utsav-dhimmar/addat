@@ -7,6 +7,9 @@ export default defineConfig({
   plugins: [react()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   test: {
+    pool: "vmThreads",
+    // Keep the DOM suites stable when Turbo runs the other packages alongside Web.
+    maxWorkers: 2,
     environment: "jsdom",
     setupFiles: ["./tests/setup.ts"],
     include: ["tests/**/*.test.{ts,tsx}"],
