@@ -7,7 +7,12 @@
   "name": "addat",
   "main": "apps/api/src/index.ts",
   "compatibility_date": "2026-11-01",
-  "vars": { "APP_ENV": "production", "API_DOCS_ENABLED": "false" },
+  "vars": {
+    "APP_ENV": "production",
+    "API_DOCS_ENABLED": "false",
+    "FIREBASE_PROJECT_ID": "addat-a85ff",
+    "OWNER_TIME_ZONE": "Asia/Kolkata",
+  },
   "assets": {
     "directory": "./apps/web/dist",
     "not_found_handling": "single-page-application",

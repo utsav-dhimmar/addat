@@ -67,13 +67,20 @@ pnpm build            # build every workspace (web → dist, api → dry-run bun
 
 ## Deploy
 
-Deployment is manual (CI builds but never deploys):
+Production deploys run automatically through **Cloudflare Workers Builds** (GitHub
+integration) on every push to `main`. Build logs, versions, and rollbacks are managed from
+the Cloudflare dashboard; GitHub Actions CI only verifies pull requests and `main`.
+
+Manual fallback:
 
 ```bash
 pnpm deploy           # turbo build + wrangler deploy (requires Cloudflare auth: wrangler login)
 ```
 
-Rollback a bad deploy with `pnpm --filter @repo/api exec wrangler rollback`.
+Rollback a bad deploy from the Cloudflare dashboard or with
+`pnpm --filter @repo/api exec wrangler rollback`. See the
+[Cloudflare Workers and Firestore deployment guide](docs/deployment.md) for the full free-tier
+setup, Workers Builds configuration, secrets, Firebase configuration, and post-deploy checks.
 
 ## API surface (scaffold)
 
