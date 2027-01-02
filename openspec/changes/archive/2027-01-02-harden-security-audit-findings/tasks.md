@@ -2,9 +2,9 @@
 
 ## 1. Restrict the CI job
 
-- [ ] 1.1 Add `permissions: contents: read` at workflow level and `persist-credentials: false` on the checkout step in `.github/workflows/ci.yml`. Verify every step still passes in the pull request run for this change, including the pnpm cache and the final `git diff --exit-code`.
-- [ ] 1.2 Resolve the commit that the `v4` tag of `actions/checkout`, `pnpm/action-setup` and `actions/setup-node` points to on the day of implementation, and reference each by full-length SHA with the release in a trailing comment. Verify no `uses:` line in the workflow ends in a tag and the pull request run is green.
-- [ ] 1.3 Add `.github/dependabot.yml` for the `github-actions` ecosystem, targeting `main` on a weekly schedule with updates grouped into one pull request per run. Verify the file parses as YAML and GitHub's Dependency graph page shows the Dependabot configuration without an error.
+- [x] 1.1 Add `permissions: contents: read` at workflow level and `persist-credentials: false` on the checkout step in `.github/workflows/ci.yml`. Verify every step still passes in the pull request run for this change, including the pnpm cache and the final `git diff --exit-code`.
+- [x] 1.2 Resolve the commit that the `v4` tag of `actions/checkout`, `pnpm/action-setup` and `actions/setup-node` points to on the day of implementation, and reference each by full-length SHA with the release in a trailing comment. Verify no `uses:` line in the workflow ends in a tag and the pull request run is green.
+- [x] 1.3 Add `.github/dependabot.yml` for the `github-actions` ecosystem, targeting `main` on a weekly schedule with updates grouped into one pull request per run. Verify the file parses as YAML and GitHub's Dependency graph page shows the Dependabot configuration without an error.
 
 ## 2. Pin the documentation script
 
@@ -43,7 +43,7 @@
 
 ## Local verification
 
-- The CI and Dependabot files parsed as YAML. The three action pins matched the upstream `v4` targets. The pull-request CI run and GitHub Dependency graph check remain open.
+- The CI and Dependabot files parsed as YAML. The three action pins matched the upstream `v4` targets. CI run 52148778775 on `658ecbf` (pull request #10) completed with every step successful, including the pnpm cache step and the final `git diff --exit-code`. Dependabot opened pull request #11 from the new configuration one minute after the merge, bumping the three pins to commit SHAs with release comments. The GitHub Dependency graph page itself was not viewed.
 - Chrome rendered the Scalar 1.89.0 reference and loaded the same-origin `/openapi.yaml` with HTTP 200.
 - Wrangler 4.169.1, using the production configuration and the built SPA, returned the required HSTS and framing headers on `/`, `/planner`, and a hashed JavaScript asset. The `/planner` SPA fallback also carried the headers with browser navigation request headers. The Worker returned all three headers on API 200 and 404 responses.
 
