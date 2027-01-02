@@ -65,6 +65,11 @@ export function useTagCatalog(session: VerifiedSession) {
         client.setQueryData<Tag[]>(tagKeys(session), (tags) =>
           tags?.filter((tag) => tag.id !== change.id),
         );
+        // Confirmed reads drop deleted tag references, so cached Planner reads must refresh.
+        await Promise.all([
+          client.invalidateQueries({ queryKey: [...session.key, "planner"] }),
+          client.invalidateQueries({ queryKey: [...session.key, "milestones"] }),
+        ]);
       }
       await client.invalidateQueries({ queryKey: tagKeys(session) });
     },

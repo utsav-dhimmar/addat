@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { weekDates } from "@repo/domain/iso-week";
 import { observeAuth, signInWithGoogle, signOutOfGoogle } from "@/features/auth/auth-client";
 import { AuthAccessError, verifySession } from "@/features/auth/session-query";
 import { authObserver, owner } from "./auth-harness";
@@ -40,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.resetAllMocks();
 });
 
@@ -259,6 +261,71 @@ describe("protected layout gate", () => {
     expect(await screen.findByText("Signed in as owner@example.com")).toBeInTheDocument();
     expect(verifySession).toHaveBeenCalledOnce();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  });
+
+  it("reuses fresh Planner discovery and dated reads across protected navigation", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-03T12:00:00Z"));
+    vi.mocked(verifySession).mockResolvedValue({ uid: "owner" });
+    const monday = "2026-12-28";
+    const plan = {
+      monday,
+      today: "2027-01-03",
+      dates: weekDates(monday),
+      label: "2026-W53",
+      timeZone: "UTC",
+      text: { revision: 0, notes: "", focus: "" },
+      tasks: [],
+      templates: [],
+    };
+    const year = { year: "2027", today: "2027-01-03", timeZone: "UTC", milestones: [] };
+    fetchMock.mockImplementation(async (url) => {
+      const path = String(url);
+      if (path === "/api/planner/week") return Response.json(plan);
+      if (path === "/api/planner/milestones") return Response.json(year);
+      if (path === "/api/habits")
+        return Response.json({
+          today: "2027-01-03",
+          timeZone: "UTC",
+          habits: [],
+          todayEntries: [],
+        });
+      if (path === "/api/tags") return Response.json([]);
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { router } = await open("/planner");
+    act(() => auth.emit(owner));
+    expect(await screen.findByText("2026-W53")).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Year" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Year" })).toHaveAttribute("aria-pressed", "true"),
+    );
+
+    await act(async () => router.navigate({ to: "/habits" }));
+    expect(await screen.findByRole("heading", { name: "Habits" })).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    await act(async () => router.navigate({ to: "/tags" }));
+    expect(await screen.findByRole("heading", { name: "Tags" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    await act(async () => router.navigate({ to: "/planner" }));
+    expect(await screen.findByText("2026-W53")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Year" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Year" })).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(await screen.findByText("2027")).toBeInTheDocument();
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(verifySession).toHaveBeenCalledOnce();
+    const paths = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(paths.filter((path) => path === "/api/planner/week")).toHaveLength(1);
+    expect(paths.filter((path) => path === "/api/planner/milestones")).toHaveLength(1);
+    expect(paths.filter((path) => path === "/api/habits")).toHaveLength(1);
+    expect(paths.filter((path) => path === "/api/tags")).toHaveLength(1);
+    expect(paths.some((path) => path.includes("?date=") || path.includes("?year="))).toBe(false);
   });
 
   it("does not request private data on direct entry or link focus before verification", async () => {

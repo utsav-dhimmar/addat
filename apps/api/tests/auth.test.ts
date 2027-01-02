@@ -1,7 +1,12 @@
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { describe, expect, it, vi } from "vitest";
-import { readSignOutAt } from "../src/auth/owner-session-store";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createOwnerSignOutReader,
+  readSignOutAt,
+  recordSignOutAt,
+  resetOwnerSignOutCache,
+} from "../src/auth/owner-session-store";
 import type { ReadSignOutAt } from "../src/auth/owner-session-store";
 import { requireOwner } from "../src/auth/require-owner";
 import { verifyFirebaseToken } from "../src/auth/verify-token";
@@ -10,6 +15,11 @@ import type { WorkerEnv } from "../src/worker-env";
 import { memoryFirestore } from "./memory-firestore";
 
 const env = { FIREBASE_PROJECT_ID: "project-1", ALLOWED_FIREBASE_UID: "owner" };
+
+afterEach(() => {
+  resetOwnerSignOutCache();
+  vi.restoreAllMocks();
+});
 
 async function fixture(readSession: ReadSignOutAt = async () => undefined) {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
@@ -152,6 +162,24 @@ async function authRoutesFixture() {
   return { request, sign, read, connect, firestore };
 }
 
+async function cachedAuthRoutesFixture() {
+  const { sign, verify } = await fixture();
+  const firestore = memoryFirestore();
+  const connect = vi.fn(async () => firestore.db);
+  const read = createOwnerSignOutReader(connect);
+  const app = new Hono().route("/api", createAuthSessionRoutes(verify, read, connect));
+  const request = (operation: "session" | "sign-out", token?: string) =>
+    app.request(
+      `/api/auth/${operation}`,
+      {
+        method: operation === "session" ? "GET" : "POST",
+        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+      },
+      env,
+    );
+  return { request, sign, connect, firestore };
+}
+
 describe("GET /api/auth/session", () => {
   it("returns the verified session and sets no-store on success and errors", async () => {
     const { request, sign, read } = await authRoutesFixture();
@@ -174,6 +202,40 @@ describe("GET /api/auth/session", () => {
     expect(unavailable.status).toBe(503);
     expect(unavailable.headers.get("Cache-Control")).toBe("no-store");
   });
+
+  it("does not cache a failed sign-out read and retries storage on the next request", async () => {
+    const { request, sign, firestore } = await cachedAuthRoutesFixture();
+    const token = await sign();
+    const requestSpy = vi
+      .spyOn(firestore.db, "request")
+      .mockRejectedValueOnce(new Error("Storage offline"));
+    expect((await request("session", token)).status).toBe(503);
+    expect((await request("session", token)).status).toBe(200);
+    expect(requestSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses invalid and non-owner tokens before consulting the cache or Firestore", async () => {
+    const { request, sign, connect, firestore } = await cachedAuthRoutesFixture();
+    expect((await request("session")).status).toBe(401);
+    expect((await request("session", "invalid")).status).toBe(401);
+    expect((await request("session", await sign({ uid: "other" }))).status).toBe(403);
+    expect(connect).not.toHaveBeenCalled();
+    expect(firestore.requests).toEqual([]);
+  });
+
+  it("reuses a cached sign-out time for five seconds before seeing another device's sign-out", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-02T12:00:00Z"));
+    const { request, sign, firestore } = await cachedAuthRoutesFixture();
+    const authTime = Math.floor(clock() / 1000);
+    const token = await sign({ authTime });
+    expect((await request("session", token)).status).toBe(200);
+
+    await recordSignOutAt(firestore.db, "owner", authTime + 1);
+    clock.mockReturnValue(Date.parse("2027-01-02T12:00:04.999Z"));
+    expect((await request("session", token)).status).toBe(200);
+    clock.mockReturnValue(Date.parse("2027-01-02T12:00:05Z"));
+    expect((await request("session", token)).status).toBe(401);
+  });
 });
 
 describe("POST /api/auth/sign-out", () => {
@@ -191,6 +253,20 @@ describe("POST /api/auth/sign-out", () => {
     const session = await request("session", token);
     expect(session.status).toBe(401);
     expect(session.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("immediately refuses the same token in the isolate that recorded sign-out", async () => {
+    const { request, sign, connect, firestore } = await cachedAuthRoutesFixture();
+    const token = await sign();
+    const response = await request("sign-out", token);
+    expect(response.status).toBe(204);
+    const connectsAfterWrite = connect.mock.calls.length;
+    const storageAfterWrite = firestore.requests.length;
+    const session = await request("session", token);
+    expect(session.status).toBe(401);
+    expect(session.headers.get("Cache-Control")).toBe("no-store");
+    expect(connect).toHaveBeenCalledTimes(connectsAfterWrite);
+    expect(firestore.requests.length).toBe(storageAfterWrite);
   });
 
   it("refuses missing, invalid or non-owner tokens before reading or writing storage", async () => {

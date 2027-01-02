@@ -1,9 +1,23 @@
-import { describe, expect, it } from "vitest";
-import { readSignOutAt, recordSignOutAt } from "../src/auth/owner-session-store";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Firestore } from "../src/firestore.types";
+import {
+  OWNER_SIGN_OUT_CACHE_TTL_MS,
+  createOwnerSignOutReader,
+  readSignOutAt,
+  recordOwnerSignOutAt,
+  recordSignOutAt,
+  resetOwnerSignOutCache,
+} from "../src/auth/owner-session-store";
 import { firestoreOwnerKey } from "../src/firestore";
 import { memoryFirestore } from "./memory-firestore";
 
 const uid = "owner";
+const env = { FIREBASE_PROJECT_ID: "project-1" };
+
+afterEach(() => {
+  resetOwnerSignOutCache();
+  vi.restoreAllMocks();
+});
 
 describe("owner session storage", () => {
   it("returns no floor for a missing record and reads stored seconds", async () => {
@@ -34,4 +48,80 @@ describe("owner session storage", () => {
       expect(data.get(name)?.fields.signOutAt?.stringValue).toBe(stringValue);
     },
   );
+});
+
+describe("owner sign-out cache", () => {
+  it("caches missing and recorded sign-out values for at most five seconds", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    const fixture = memoryFirestore();
+    const connect = vi.fn(async () => fixture.db);
+    const read = createOwnerSignOutReader(connect);
+    expect(OWNER_SIGN_OUT_CACHE_TTL_MS).toBe(5_000);
+
+    expect(await read(env, uid)).toBeUndefined();
+    expect(connect).toHaveBeenCalledTimes(1);
+    const readsAfterFirst = fixture.requests.length;
+    expect(readsAfterFirst).toBeGreaterThan(0);
+
+    clock.mockReturnValue(14_999);
+    expect(await read(env, uid)).toBeUndefined();
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(fixture.requests.length).toBe(readsAfterFirst);
+
+    await recordSignOutAt(fixture.db, uid, 42);
+    clock.mockReturnValue(15_000);
+    expect(await read(env, uid)).toBe(42);
+    expect(connect).toHaveBeenCalledTimes(2);
+  });
+
+  it("never caches a failed storage read", async () => {
+    const fixture = memoryFirestore();
+    let fail = true;
+    const db: Firestore = {
+      documents: fixture.db.documents,
+      request(path, body) {
+        if (path === ":batchGet" && fail) {
+          fail = false;
+          return Promise.reject(new Error("Storage offline"));
+        }
+        return fixture.db.request(path, body);
+      },
+    };
+    const connect = vi.fn(async () => db);
+    const read = createOwnerSignOutReader(connect);
+    await expect(read(env, uid)).rejects.toThrow("Storage offline");
+    expect(await read(env, uid)).toBeUndefined();
+    expect(connect).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a newer same-isolate sign-out when an older read finishes late", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(20_000);
+    let release: ((rows: unknown) => void) | undefined;
+    let started: (() => void) | undefined;
+    const startedReading = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const db: Firestore = {
+      documents: "projects/project-1/databases/(default)/documents",
+      request(path) {
+        if (path !== ":batchGet") return Promise.reject(new Error("Unexpected request"));
+        started?.();
+        return new Promise((finish) => {
+          release = finish;
+        });
+      },
+    };
+    const read = createOwnerSignOutReader(async () => db);
+    const pending = read(env, uid);
+    await startedReading;
+    await recordOwnerSignOutAt(env, memoryFirestore().db, uid, 200);
+    if (!release) throw new Error("Sign-out read did not start");
+    release([]);
+    expect(await pending).toBe(200);
+
+    const connectAgain = vi.fn(async () => memoryFirestore().db);
+    const readAgain = createOwnerSignOutReader(connectAgain);
+    expect(await readAgain(env, uid)).toBe(200);
+    expect(connectAgain).not.toHaveBeenCalled();
+  });
 });

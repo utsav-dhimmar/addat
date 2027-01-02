@@ -6,6 +6,7 @@ import { weekMonday } from "@repo/domain/iso-week";
 import type { Plan, PlannerWrite } from "@repo/schemas/planner";
 import type { VerifiedSession } from "@/features/auth/auth.types";
 import { RequestError } from "@/shared/http/request.types";
+import { PRIVATE_READ_STALE_TIME } from "@/shared/query-client";
 import { readWeek, sendChange } from "@/features/planner/planner-client";
 import { isTagAssignmentError } from "@/features/tags/tag-assignment";
 import { useRefreshTags } from "@/features/tags/tag-queries";
@@ -29,7 +30,7 @@ export function datedOptions(session: VerifiedSession, monday: string) {
   return queryOptions({
     queryKey: key(session, monday),
     queryFn: ({ signal }) => readWeek(session, signal, monday),
-    staleTime: 60000,
+    staleTime: PRIVATE_READ_STALE_TIME,
     retry: false,
     refetchInterval: (q) => rollover(q.state.data, Date.now()),
     refetchOnWindowFocus: (q) => crossed(q.state.data),
@@ -46,13 +47,13 @@ export function useWeek(session: VerifiedSession, initial?: string) {
     if (!date) setVisit((v) => v + 1);
     setSelected(date);
   }
-  const current = useQuery({
+  const current = useQuery<Plan>({
     queryKey: [...prefix(session), "current", visit],
     enabled: !selected,
-    staleTime: 0,
-    gcTime: 0,
+    staleTime: PRIVATE_READ_STALE_TIME,
     retry: false,
     refetchOnWindowFocus: false,
+    refetchOnMount: (q) => crossed(q.state.data),
     queryFn: async ({ signal }) => {
       const plan = await readWeek(session, signal);
       signal.throwIfAborted();
