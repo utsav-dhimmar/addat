@@ -26,3 +26,4 @@ Thumbs.db
 
 # Generated TanStack Router tree (Vite/tsr regenerate it; never hand-edited)
 apps/web/src/routeTree.gen.ts
+THREAT-MODEL.md
