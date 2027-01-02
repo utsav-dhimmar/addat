@@ -23,11 +23,18 @@ for the full reasoning.
   text and, when the API names one, the request `field` at fault. Features branch
   on the status and the field, never on the wording of a message.
 - The SPA creates one [query client](../apps/web/src/shared/query-client.ts).
-  Habit lists, history ranges and tag catalogs stay fresh for 60 seconds after
-  a successful read. Reopening a stale view triggers a request. Expiry alone
-  does not poll the server. Explicit history refresh bypasses freshness for
-  the selected habit and range. Session verification and public health use
-  zero stale time so the window never suppresses those checks.
+  Habit lists, history ranges, tag catalogs and Planner Week and Year reads stay
+  fresh for 60 seconds after a successful read, including the current-period
+  discovery reads. Reopening a stale view triggers a request. Expiry alone does
+  not poll the server. Explicit history refresh, Today and This year bypass
+  freshness, and an owner-date crossing refetches the current period even inside
+  the window. Session verification and public health use zero stale time so the
+  window never suppresses those checks.
+- The protected layout owns one session observation. Sibling navigation among
+  planner, Habits and Tags reuses that verified session without another
+  `/api/auth/session` request. Entering a protected route and returning from a
+  public path verify again before rendering private content; account changes,
+  sign-out and a current `401` or `403` remove the session prefix and abort work.
 - Private query keys always start with the verified session's unique key. A feature
   invalidates only its own prefix: habits under `[...session.key, "habits"]`
   and tags under `[...session.key, "tags"]`. Removing the prefix is the gate's
@@ -36,11 +43,12 @@ for the full reasoning.
   history ranges for that session, the lifetime read below included. Tag writes
   invalidate the catalog, with confirmed deletions removed before refresh. The
   refresh replaces any catalog read still in flight, so a response that started
-  before the write cannot put a deleted tag back. Tag writes never invalidate
-  habit, week or year reads, because those caches hold tag IDs, not names.
-  Active reads refresh immediately, and inactive reads refresh on reopening.
-  Rejected edits keep confirmed data. Writes that finish after teardown cannot
-  update the replacement session.
+  before the write cannot put a deleted tag back. Confirmed tag deletions also
+  invalidate cached Planner Week and Year reads because those confirmed reads
+  drop missing tag IDs; renames and recolors only refresh the catalog. Tag
+  writes never invalidate habit reads. Active reads refresh immediately, and
+  inactive reads refresh on reopening. Rejected edits keep confirmed data.
+  Writes that finish after teardown cannot update the replacement session.
 
 ## Lifetime reads and the owner-date rollover
 
@@ -182,13 +190,13 @@ For non-obvious private logic, name the invariant in a short comment:
 
 ## Weekly planner queries
 
-The entry and Today lookup is under `[...session.key, "planner", "current", visit]`. It seeds the dated key `[...session.key, "planner", monday]` and leaves that Monday pinned. Dated reads are fresh for 60 seconds. Query timers and focus checks use the returned time zone to request a refreshed Today marker without moving the selection. No effect initiates requests.
+The entry and Today lookup is under `[...session.key, "planner", "current", visit]`. It seeds the dated key `[...session.key, "planner", monday]` and leaves that Monday pinned. Discovery and dated reads share the 60-second freshness window, so returning to Planner within it does not repeat the current lookup or the fresh dated read. `visit` increments only for an explicit Today action, which bypasses freshness without invalidating other cached weeks. Query timers and focus checks use the returned time zone to refresh Today across owner midnight; a remount also refreshes the current lookup when the device date has crossed the returned owner date. No effect initiates requests.
 
 A move refreshes the origin and destination. A schedule change invalidates every planner week because each read includes template management data. Conflict refreshes leave the original draft and its revision available for review. Session teardown cancels requests and removes the protected prefix.
 
 ## Yearly milestone queries
 
-Week and Year keep independent selections while Planner is mounted. Only the active panel observes its queries. Selecting Year starts its read while the Year view and milestone editor load. The view switch remains available during that download. Year entry and This year use `[...session.key, "milestones", "current", visit]`. The API's owner calendar year seeds `[...session.key, "milestones", year]`, which stays fresh for 60 seconds. Query timers, focus and remount checks refresh the pinned year across owner midnight. Only the returned date determines overdue labels.
+Week and Year keep independent selections while Planner is mounted. Only the active panel observes its queries. Selecting Year starts its read while the Year view and milestone editor load. The view switch remains available during that download. Year entry and This year use `[...session.key, "milestones", "current", visit]`. The API's owner calendar year seeds `[...session.key, "milestones", year]`. Discovery and pinned year reads stay fresh for 60 seconds; returning within the window reuses them, while an explicit This year or an owner-date crossing bypasses freshness. Query timers, focus and remount checks refresh the pinned year across owner midnight. Only the returned date determines overdue labels.
 
 Keep milestone keys separate from weekly schedule invalidation. Confirmed writes update the cached list before refreshing the active year. A move also invalidates the destination. A failed refresh leaves the confirmed result visible. A missing record or revision conflict triggers a refresh for comparison while retaining the draft. The shared transport and verified session handle cancellation and teardown.
 
@@ -214,10 +222,12 @@ owner reads comes from the catalog read the tags feature already owns.
   selection for a later session.
 - **Deletion.** A confirmed delete removes the row from the catalog cache before
   the refresh, and a read that began earlier is replaced rather than allowed to
-  restore it. Items keep the now-inert ID in storage and in confirmed item data
-  until the owner replaces that set. In a draft the picker shows such an ID as
-  unavailable for review, and it spends no slot. A tag created later with the
-  same name has a new ID and attaches to nothing by itself.
+  restore it. It also invalidates cached Planner Week and Year reads so their
+  server-filtered tag lists refresh on reopen. Items keep the now-inert ID in
+  storage and in confirmed item data until the owner replaces that set. In a
+  draft the picker shows such an ID as unavailable for review, and it spends no
+  slot. A tag created later with the same name has a new ID and attaches to
+  nothing by itself.
 - **Unavailable selection.** A save that names a tag missing from the catalog
   fails with `400` and `field: "tagIds"`. `isTagAssignmentError` recognizes it.
   The editor refreshes the catalog with `useRefreshTags`, explains the loss,

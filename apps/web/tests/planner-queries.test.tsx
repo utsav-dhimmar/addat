@@ -137,6 +137,118 @@ it("retries entry, pins the week across midnight and reloads Today", async () =>
   expect(result.current.plan?.monday).toBe(next);
 });
 const year = { year: "2027", today: "2027-12-31", timeZone: "UTC", milestones: [] };
+const yearView = { ...year, year: "2027" };
+const viewWrapper = (client: ReturnType<typeof testQueryClient>) =>
+  function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  };
+const plannerView = () => ({ week: useWeek(s), year: useYear(s) });
+it("reuses fresh Planner discovery and dated reads after remounting, then refreshes discovery at 60 seconds", async () => {
+  const start = Date.parse("2027-01-03T12:00:00Z");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  const api = vi.fn<typeof fetch>(async (url) => {
+    const path = String(url);
+    if (path === "/api/planner/week") return Response.json(plan);
+    if (path.startsWith("/api/planner/milestones?"))
+      return Response.json({
+        ...yearView,
+        year: new URL(path, "http://local").searchParams.get("year"),
+      });
+    return Response.json(yearView);
+  });
+  vi.stubGlobal("fetch", api);
+  const client = testQueryClient();
+  const mount = () => renderHook(plannerView, { wrapper: viewWrapper(client) });
+
+  const first = mount();
+  await waitFor(() => expect(first.result.current.week.plan?.monday).toBe(monday));
+  await waitFor(() => expect(first.result.current.year.plan?.year).toBe("2027"));
+  expect(api).toHaveBeenCalledTimes(2);
+
+  first.unmount();
+  clock.mockReturnValue(start + 30_000);
+  const second = mount();
+  await waitFor(() => expect(second.result.current.week.plan?.monday).toBe(monday));
+  await waitFor(() => expect(second.result.current.year.plan?.year).toBe("2027"));
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(second.result.current.week.selected).toBe(monday);
+  expect(second.result.current.year.selected).toBe("2027");
+
+  second.unmount();
+  clock.mockReturnValue(start + 60_000);
+  const third = mount();
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(third.result.current.week.plan?.monday).toBe(monday));
+  await waitFor(() => expect(third.result.current.year.plan?.year).toBe("2027"));
+});
+
+it("refreshes only the current week and year for explicit Today and This year actions", async () => {
+  const start = Date.parse("2027-01-03T12:00:00Z");
+  vi.spyOn(Date, "now").mockReturnValue(start);
+  const api = vi.fn<typeof fetch>(async (url) =>
+    String(url).includes("milestones") ? Response.json(yearView) : Response.json(plan),
+  );
+  vi.stubGlobal("fetch", api);
+  const client = testQueryClient();
+  const otherWeek = datedOptions(s, next).queryKey;
+  const otherYear = yearOptions(s, "2028").queryKey;
+  client.setQueryData(otherWeek, { ...plan, monday: next, dates: weekDates(next) });
+  client.setQueryData(otherYear, { ...yearView, year: "2028" });
+  const { result } = renderHook(plannerView, { wrapper: viewWrapper(client) });
+  await waitFor(() => expect(result.current.week.plan?.monday).toBe(monday));
+  await waitFor(() => expect(result.current.year.plan?.year).toBe("2027"));
+  expect(api).toHaveBeenCalledTimes(2);
+
+  act(() => {
+    result.current.week.select();
+    result.current.year.select();
+  });
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(result.current.week.plan?.monday).toBe(monday));
+  await waitFor(() => expect(result.current.year.plan?.year).toBe("2027"));
+  expect(client.getQueryState(otherWeek)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(otherYear)?.isInvalidated).toBe(false);
+  expect(client.getQueryData<typeof plan>(otherWeek)?.monday).toBe(next);
+  expect(client.getQueryData<typeof yearView>(otherYear)?.year).toBe("2028");
+});
+
+it("refreshes fresh discovery reads when the owner date crossed while Planner was away", async () => {
+  const start = Date.parse("2027-01-03T23:59:30Z");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  const nextPlan = {
+    ...plan,
+    monday: next,
+    today: "2027-01-04",
+    dates: weekDates(next),
+    label: "2027-W01",
+  };
+  const startYear = { ...yearView, today: "2027-01-03" };
+  const nextYear = { ...startYear, today: "2027-01-04" };
+  const api = vi.fn<typeof fetch>(async (url) => {
+    const path = String(url);
+    if (path === "/api/planner/week") return Response.json(clock() === start ? plan : nextPlan);
+    if (path.startsWith("/api/planner/milestones?"))
+      return Response.json(clock() === start ? startYear : nextYear);
+    return Response.json(clock() === start ? startYear : nextYear);
+  });
+  vi.stubGlobal("fetch", api);
+  const client = testQueryClient();
+  const mount = () => renderHook(plannerView, { wrapper: viewWrapper(client) });
+
+  const first = mount();
+  await waitFor(() => expect(first.result.current.week.plan?.monday).toBe(monday));
+  await waitFor(() => expect(first.result.current.year.plan?.year).toBe("2027"));
+  expect(api).toHaveBeenCalledTimes(2);
+  first.unmount();
+
+  clock.mockReturnValue(Date.parse("2027-01-04T00:00:05Z"));
+  const second = mount();
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(second.result.current.week.plan?.monday).toBe(next));
+  await waitFor(() => expect(second.result.current.year.plan?.today).toBe("2027-01-04"));
+  expect(second.result.current.week.selected).toBe(next);
+  expect(second.result.current.year.selected).toBe("2027");
+});
 it("rejects cancelled, malformed and mismatched yearly reads", async () => {
   const api = vi.fn(async () => Response.json(year)).mockResolvedValueOnce(Response.json({}));
   vi.stubGlobal("fetch", api);

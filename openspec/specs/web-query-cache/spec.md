@@ -8,7 +8,7 @@ Reduce repeated requests during navigation while keeping saved changes visible a
 
 ### Requirement: Reuse recent reads within a verified session
 
-The SPA SHALL treat successful habit list, history range and tag catalog reads as fresh for 60 seconds within the same verified session unless invalidated or explicitly refreshed. This window MUST NOT suppress session verification or health checks.
+The SPA SHALL treat successful habit list, history range, tag catalog, Planner Week and Planner Year reads as fresh for 60 seconds within the same verified session unless invalidated or explicitly refreshed. Current-week and current-year discovery reads SHALL use the same window. Owner-date rollover and explicit Today / This year refreshes SHALL bypass freshness. This window MUST NOT suppress session verification or health checks.
 
 #### Scenario: Return before expiry
 
@@ -34,6 +34,29 @@ The SPA SHALL treat successful habit list, history range and tag catalog reads a
 
 - **WHEN** a visitor reopens the status view within 60 seconds of a successful check
 - **THEN** the SPA requests the current health result
+
+#### Scenario: Return to Planner within expiry
+
+- **WHEN** the owner leaves Planner for another protected view and returns within 30 seconds without intervening changes
+- **THEN** the SPA reuses the cached current-week and current-year discovery reads without repeating those requests
+- **AND** any Week or Year read that is still fresh is displayed without refetching
+
+#### Scenario: Reopen Planner after expiry
+
+- **WHEN** the owner returns to Planner at least 60 seconds after the last successful current-period discovery read
+- **THEN** the SPA requests the current owner week and year again
+
+#### Scenario: Explicit current-period refresh
+
+- **WHEN** the owner activates Today or This year while the cached current period is fresh
+- **THEN** the SPA requests a fresh owner week or year and moves the selection to the returned period
+- **AND** other cached weeks and years are not invalidated
+
+#### Scenario: Owner date crossed while cached
+
+- **WHEN** the cached current-period discovery read reports an owner date earlier than the owner date calculated for the current time and the owner opens or returns to Planner
+- **THEN** the SPA requests the current owner week and year again even inside the freshness window
+- **AND** the selection uses the returned current period
 
 ### Requirement: Refresh related reads after successful writes
 

@@ -4,6 +4,7 @@ import { milestoneSchema } from "@repo/schemas/milestone";
 import type { MilestoneYear } from "@repo/schemas/milestone";
 import type { VerifiedSession } from "@/features/auth/auth.types";
 import { RequestError } from "@/shared/http/request.types";
+import { PRIVATE_READ_STALE_TIME } from "@/shared/query-client";
 import { crossed, rollover } from "@/features/planner/planner-queries";
 import { readYear, writeMilestone } from "@/features/planner/milestone-client";
 import type { MilestoneWrite } from "@/features/planner/milestone-client";
@@ -17,7 +18,7 @@ export function yearOptions(session: VerifiedSession, year: string) {
   return queryOptions({
     queryKey: key(session, year),
     queryFn: ({ signal }) => readYear(session, signal, year),
-    staleTime: 60000,
+    staleTime: PRIVATE_READ_STALE_TIME,
     retry: false,
     refetchInterval: (q) => rollover(q.state.data, Date.now()),
     refetchOnWindowFocus: (q) => crossed(q.state.data),
@@ -34,13 +35,13 @@ export function useYear(session: VerifiedSession, initial?: string) {
     if (!year) setVisit((v) => v + 1);
     setSelected(year);
   }
-  const current = useQuery({
+  const current = useQuery<MilestoneYear>({
     queryKey: [...key(session, "current"), visit],
     enabled: !selected,
-    staleTime: 0,
-    gcTime: 0,
+    staleTime: PRIVATE_READ_STALE_TIME,
     retry: false,
     refetchOnWindowFocus: false,
+    refetchOnMount: (q) => crossed(q.state.data),
     queryFn: async ({ signal }) => {
       const result = await readYear(session, signal);
       signal.throwIfAborted();

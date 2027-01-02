@@ -8,7 +8,7 @@ Controls access to private planner features so only the one configured Google ac
 
 ### Requirement: Google sign-in and sign-out
 
-The app SHALL let a visitor sign in with Google and let a signed-in user sign out. Sign out SHALL also end the owner's other sessions on the server. Controls SHALL have accessible names and show recoverable errors.
+The app SHALL let a visitor sign in with Google and let a signed-in user sign out. Sign out SHALL also end the owner's other sessions on the server, reaching full refusal after any bounded 5-second sign-out reuse window. Controls SHALL have accessible names and show recoverable errors.
 
 #### Scenario: Successful sign-in
 
@@ -28,7 +28,8 @@ The app SHALL let a visitor sign in with Google and let a signed-in user sign ou
 #### Scenario: Sign out ends the owner's other sessions
 
 - **WHEN** the owner signs out on one device
-- **THEN** a token minted from a refresh token issued before that sign-out is refused by the next protected request, from any device
+- **THEN** a token minted from a refresh token issued before that sign-out is refused by protected requests after any bounded reuse window expires, from any device
+- **AND** the recording Worker isolate refuses it immediately
 - **AND** the owner can sign in again and regain access
 
 #### Scenario: Sign-out cannot be recorded on the server
@@ -57,7 +58,7 @@ The app SHALL resolve authentication state before rendering protected planner co
 
 ### Requirement: Verified single-user API authorization
 
-Every protected API operation SHALL require a valid Firebase ID token for the configured project and one allowlisted UID. A token whose authentication time is at or before the owner's latest recorded sign-out SHALL be refused. A client-side session alone SHALL NOT grant API access.
+Every protected API operation SHALL require a valid Firebase ID token for the configured project and one allowlisted UID. A token whose authentication time is at or before the owner's latest recorded sign-out SHALL be refused, except that a Worker isolate MAY reuse a successfully read sign-out time for at most 5 seconds. Missing, invalid or non-owner credentials MUST be refused without consulting that cache or Firestore. Failed reads MUST NOT be cached. A client-side session alone SHALL NOT grant API access.
 
 #### Scenario: Allowed token
 
@@ -82,7 +83,31 @@ Every protected API operation SHALL require a valid Firebase ID token for the co
 #### Scenario: Token from before a sign-out
 
 - **WHEN** a request presents a correctly signed, unexpired token for the allowlisted UID whose authentication time is at or before the owner's latest recorded sign-out
+- **AND** the Worker isolate has no cached sign-out time younger than 5 seconds
 - **THEN** the API returns JSON `401` without protected data
+
+#### Scenario: Bounded sign-out reuse
+
+- **WHEN** a Worker isolate has successfully read the owner's sign-out time less than 5 seconds ago
+- **THEN** subsequent protected requests reaching that isolate MAY reuse the cached time without another sign-out storage read
+- **AND** a token at or before that time SHALL be refused once the cached entry expires or is replaced
+
+#### Scenario: Sign-out on another device during the reuse window
+
+- **WHEN** the owner signs out on another device after this isolate cached a sign-out time less than 5 seconds ago
+- **THEN** a request presenting a token minted before that sign-out MAY proceed in this isolate for at most 5 seconds after it read the cached value
+- **AND** after the entry expires, the next request reads storage again and returns `401` without protected data
+
+#### Scenario: Sign-out updates the same-isolate cache
+
+- **WHEN** the owner records a sign-out successfully in a Worker isolate that has a cached sign-out time
+- **THEN** the cached time immediately reflects the latest recorded value
+- **AND** a token at or before it reaching the same isolate is refused without waiting for the window to expire
+
+#### Scenario: Failed sign-out read is not reused
+
+- **WHEN** a Worker isolate fails to read the sign-out record for a request and a later request reaches the same isolate after storage is available
+- **THEN** the later request reads the record again instead of reusing the failed result
 
 #### Scenario: Token from a later sign-in
 
@@ -91,7 +116,7 @@ Every protected API operation SHALL require a valid Firebase ID token for the co
 
 #### Scenario: Sign-out record cannot be read
 
-- **WHEN** a request presents a valid allowlisted token and the owner's latest sign-out time cannot be read from storage
+- **WHEN** a request presents a valid allowlisted token, no cached sign-out time younger than 5 seconds exists, and the owner's latest sign-out time cannot be read from storage
 - **THEN** the API fails closed with a JSON `503` without protected data
 
 ### Requirement: Session verification endpoint
@@ -170,7 +195,8 @@ The API SHALL expose `POST /api/auth/sign-out` for the verified owner only. It S
 
 - **WHEN** the allowlisted user calls `POST /api/auth/sign-out` with a valid bearer token
 - **THEN** the API records the time of the request and returns `204` with `Cache-Control: no-store`
-- **AND** a request that presents the same token afterwards receives `401`
+- **AND** a request that presents the same token in the recording isolate receives `401` immediately
+- **AND** requests reaching other isolates receive `401` once any bounded reuse window has expired
 
 #### Scenario: Sign-out refuses other callers
 

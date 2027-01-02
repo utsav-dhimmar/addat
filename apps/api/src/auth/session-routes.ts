@@ -4,7 +4,7 @@ import { errorResponseSchema } from "@repo/schemas/error-response";
 import { connectFirestore } from "../firestore";
 import type { WorkerEnv } from "../worker-env";
 import type { TokenVerifier } from "./owner-service";
-import { recordSignOutAt } from "./owner-session-store";
+import { recordOwnerSignOutAt } from "./owner-session-store";
 import type { ReadSignOutAt } from "./owner-session-store";
 import { requireOwner } from "./require-owner";
 import { getSession } from "./session-handler";
@@ -77,7 +77,7 @@ export function createAuthSessionRoutes(
   return routes.openapi(sessionOperation, getSession).openapi(signOutOperation, async (c) => {
     const seconds = Math.floor(Date.now() / 1000);
     try {
-      await recordSignOutAt(await connect(c.env), c.get("authUser").uid, seconds);
+      await recordOwnerSignOutAt(c.env, await connect(c.env), c.get("authUser").uid, seconds);
       return c.body(null, 204);
     } catch {
       return c.json({ error: "Could not record sign-out" }, 503);

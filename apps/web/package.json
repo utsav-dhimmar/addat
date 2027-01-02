@@ -32,6 +32,7 @@
   "devDependencies": {
     "@repo/config": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query-devtools": "^5.109.0",
     "@tanstack/router-cli": "1.168.2",
     "@tanstack/router-plugin": "1.170.0",
     "@testing-library/jest-dom": "^8.0.0",
@@ -40,7 +41,9 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "add": "^2.0.9",
     "jsdom": "^31.0.1",
+    "pnpm": "^12.31.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",

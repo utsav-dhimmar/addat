@@ -38,7 +38,9 @@ authentication endpoints return `Cache-Control: no-store`.
   in the token.
 - POST `/api/auth/sign-out` takes an empty request body and returns an empty
   HTTP 204 after recording sign-out. Sign out ends the owner's session on every
-  device. The owner must sign in again to access protected data.
+  device. The Worker isolate that records the sign-out refuses the token
+  immediately; another isolate may accept a pre-sign-out token for at most 5
+  seconds. The owner must sign in again to access protected data.
 
 Both endpoints return JSON errors with HTTP 401 for a missing, invalid, or
 revoked token, HTTP 403 for a valid token belonging to another UID, and HTTP
@@ -48,7 +50,15 @@ revoked token, HTTP 403 for a valid token belonging to another UID, and HTTP
 The Worker stores the latest sign-out second as the decimal string
 `signOutAt` in Firestore at `ownerSessions/{encodedOwnerUid}`. A missing
 document means no sign-out is on record. Every protected request rejects a
-token whose Firebase `auth_time` is at or before the stored second.
+token whose Firebase `auth_time` is at or before the latest recorded second.
+
+After verifying the token and allowlisted UID, a Worker isolate caches a
+successfully read sign-out time (including the absence of a record) for at most
+5 seconds, keyed by project and UID. A successful same-isolate sign-out updates
+that cache immediately. Failed reads are never cached, expired entries are
+never used as a fallback, and missing, invalid or non-owner credentials are
+refused before the cache or Firestore is consulted. This bounds cross-device
+revocation delay to 5 seconds across isolates.
 
 ## Tag assignments
 
